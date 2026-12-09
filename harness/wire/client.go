@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness"
@@ -113,6 +114,17 @@ func Start(ctx context.Context, launcher Launcher, options harness.Options) (*Cl
 		err = fmt.Errorf("the host speaks harness wire protocol %d, the harness %d", Protocol, result.Protocol)
 	}
 	if err != nil {
+		// A program that ended before it read the request fails its write
+		// (a broken pipe): what it said as it ended says why.
+		if errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed) {
+			select {
+			case <-c.exited:
+			case <-time.After(StopGrace):
+			}
+			if ended := c.conn.err(); ended != nil {
+				err = ended
+			}
+		}
 		_ = c.Close()
 		return nil, fmt.Errorf("starting the harness %s: %w", name, err)
 	}

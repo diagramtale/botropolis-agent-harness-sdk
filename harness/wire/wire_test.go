@@ -236,6 +236,21 @@ func TestAProgramThatWillNotStart(t *testing.T) {
 	}
 }
 
+// A program that ends before it reads the init request, so the host's
+// write of it fails, still says what it said as it ended, not the broken
+// pipe.
+func TestAProgramThatEndsBeforeInitSaysWhy(t *testing.T) {
+	// It closes its input at once, so the write fails, and ends a moment
+	// later, saying why.
+	launcher := wire.Launcher{Command: []string{"/bin/sh", "-c", "exec 0<&-; sleep 0.3; echo 'cannot find the agent' >&2; exit 1"}}
+	// More than a pipe holds, so the write can't sit in its buffer.
+	options := harness.Options{Instructions: strings.Repeat("x", 1<<20)}
+	_, err := wire.Start(context.Background(), launcher, options)
+	if err == nil || !strings.Contains(err.Error(), "cannot find the agent") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // A protocol mismatch is refused both ways, naming both versions.
 func TestAProtocolMismatchIsRefused(t *testing.T) {
 	_, err := start(t, "old", harness.Options{})
