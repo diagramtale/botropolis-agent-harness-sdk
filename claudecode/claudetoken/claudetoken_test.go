@@ -53,7 +53,7 @@ func TestStoreOnStdin(t *testing.T) {
 	if strings.Contains(strings.Join(args, "\n"), token) {
 		t.Fatalf("the token is on security's command line: %q", args)
 	}
-	want := `add-generic-password -U -s "com.diagramtale.bots.claude-token" -a "me" -w "` + token + `"`
+	want := `add-generic-password -U -s "com.diagramtale.claude-harness.token" -a "me" -w "` + token + `"`
 	if len(stdin) != 1 || stdin[0] != want {
 		t.Fatalf("stdin = %q, want %q", stdin, want)
 	}
@@ -78,7 +78,7 @@ func TestReadToken(t *testing.T) {
 		t.Fatalf("Read = %q, %v", got, err)
 	}
 	data, _ := os.ReadFile(log)
-	if !strings.Contains(string(data), "find-generic-password -s com.diagramtale.bots.claude-token -a me -w") {
+	if !strings.Contains(string(data), "find-generic-password -s com.diagramtale.claude-harness.token -a me -w") {
 		t.Fatalf("security ran as %q", data)
 	}
 }
@@ -113,7 +113,7 @@ func TestSetupRunsSetupTokenAndKeepsPasted(t *testing.T) {
 	if k.token != token {
 		t.Fatalf("kept %q", k.token)
 	}
-	if !strings.Contains(out.String(), "Claude is signed in for every bot on this Mac.") {
+	if !strings.Contains(out.String(), "Claude is signed in.") {
 		t.Fatalf("output: %q", out.String())
 	}
 }
@@ -146,12 +146,6 @@ func TestSetupRejectsNonToken(t *testing.T) {
 		SetupToken: func(context.Context) error { return errors.New("cancelled") }}
 	if err := s.Run(context.Background()); err == nil || k.token != "" {
 		t.Fatalf("a failed setup-token: err %v, kept %q", err, k.token)
-	}
-}
-
-func TestNotSignedInNamesCommand(t *testing.T) {
-	if got := claudetoken.NotSignedIn("mybot"); got != "Claude isn't signed in: run `mybot claude-setup` on this Mac." {
-		t.Fatal(got)
 	}
 }
 

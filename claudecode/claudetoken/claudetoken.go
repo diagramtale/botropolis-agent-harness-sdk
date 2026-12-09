@@ -1,7 +1,8 @@
-// Package claudetoken keeps the one Claude sign-in of a Mac's bots: a
-// long-lived token made by `claude setup-token`, in the login Keychain.
-// Every bot reads it before each turn and gives
-// its Claude CLAUDE_CODE_OAUTH_TOKEN.
+// Package claudetoken keeps a Claude sign-in: a long-lived token made by
+// `claude setup-token`, in the macOS login Keychain, one per account
+// name (a claude-harness profile, say). The harness reads it before each
+// turn and gives Claude Code CLAUDE_CODE_OAUTH_TOKEN. Where there is no
+// Keychain, there is no token.
 package claudetoken
 
 import (
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -21,7 +23,7 @@ import (
 )
 
 // Service is the Keychain item's service; its account is $USER.
-const Service = "com.diagramtale.bots.claude-token"
+const Service = "com.diagramtale.claude-harness.token"
 
 // pattern is a whole token as `claude setup-token` prints it.
 var pattern = regexp.MustCompile(`^sk-ant-oat[0-9]{2}-[A-Za-z0-9_-]+$`)
@@ -33,7 +35,8 @@ func Valid(token string) bool { return pattern.MatchString(token) }
 type Keychain struct {
 	// Security is the security program; /usr/bin/security when empty.
 	Security string
-	// Account is the item's account; $USER when empty.
+	// Account is the item's account, such as a profile's name; $USER
+	// when empty.
 	Account string
 	// Timeout bounds a read: a locked Keychain or a stuck security must
 	// not hang a turn. ReadTimeout when zero.
@@ -91,6 +94,9 @@ func (k Keychain) Read() (string, error) {
 		if errors.As(err, &exit) {
 			return "", nil // no such item: not signed in this way
 		}
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return "", nil // no Keychain here: no token
+		}
 		return "", fmt.Errorf("reading the Claude token from the Keychain: %w", err)
 	}
 	token := strings.TrimSpace(string(out))
@@ -122,7 +128,8 @@ func (k Keychain) Store(token string) error {
 // Read is the login Keychain's token, for Launcher.Token.
 func Read() (string, error) { return Keychain{}.Read() }
 
-// Setup is claude-setup's steps, each replaceable in tests.
+// Setup is signing in with a token, step by step, each replaceable in
+// tests.
 type Setup struct {
 	In  io.Reader
 	Out io.Writer
@@ -135,7 +142,7 @@ type Setup struct {
 	Keychain interface{ Store(string) error }
 }
 
-// Run signs Claude in once for every bot on this Mac.
+// Run signs Claude in with a token, kept in Keychain.
 func (s Setup) Run(ctx context.Context) error {
 	fmt.Fprintln(s.Out, "Sign in with your claude.ai account in the browser Claude opens.")
 	if err := s.SetupToken(ctx); err != nil {
@@ -159,7 +166,7 @@ func (s Setup) Run(ctx context.Context) error {
 	if err := s.Keychain.Store(token); err != nil {
 		return err
 	}
-	fmt.Fprintln(s.Out, "Claude is signed in for every bot on this Mac.")
+	fmt.Fprintln(s.Out, "Claude is signed in.")
 	return nil
 }
 
@@ -184,10 +191,4 @@ func Terminal(claudeProgram string) Setup {
 		},
 		Keychain: Keychain{},
 	}
-}
-
-// NotSignedIn is the one line a bot with no sign-in says, naming its own
-// command.
-func NotSignedIn(command string) string {
-	return "Claude isn't signed in: run `" + command + " claude-setup` on this Mac."
 }

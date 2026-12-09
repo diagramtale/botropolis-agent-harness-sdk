@@ -24,7 +24,7 @@ type Factory func(t *testing.T, options harness.Options, gate harness.Gate) harn
 
 // Conformance checks that a harness keeps the contract:
 //   - a turn runs and its answer comes back;
-//   - a fresh turn leaves the bot's conversation as it was, a turn not
+//   - a fresh turn leaves the host's conversation as it was, a turn not
 //     fresh starts it, and Forget ends it;
 //   - a turn's own tool calls go through the gate: the gate sees each one,
 //     a refused call does not run and the model gets the reason as its
@@ -33,11 +33,11 @@ type Factory func(t *testing.T, options harness.Options, gate harness.Gate) harn
 //   - Probe reaches the gate by the same path: a refusal and its reason
 //     come back, a command to run instead comes back, and an unreachable
 //     gate is a refusal or an error, never an allowed call;
-//   - its naming reads back the names it gives the bot's tools and shell.
+//   - its naming reads back the names it gives the host's tools and shell.
 func Conformance(t *testing.T, factory Factory) {
 	options := func(t *testing.T) harness.Options {
 		home := t.TempDir()
-		return harness.Options{Home: home, WorkDir: t.TempDir(), BotTools: harness.MCPServer{Name: "bot", Command: []string{"/bin/bot", "mcp"}}}
+		return harness.Options{Home: home, WorkDir: t.TempDir(), HostTools: harness.MCPServer{Name: "host", Command: []string{"/bin/host", "mcp"}}}
 	}
 	allow := GateFunc(func(context.Context, harness.ToolCall) harness.Decision { return harness.Decision{Allowed: true} })
 
@@ -230,9 +230,9 @@ func Conformance(t *testing.T, factory Factory) {
 	t.Run("naming reads back its own names", func(t *testing.T) {
 		h := factory(t, options(t), allow)
 		naming := h.Naming()
-		call := naming.Call(naming.Name("bot", "send"), []byte(`{}`), "")
-		if call.Kind != harness.Bot || call.Server != "bot" || call.Action != "send" {
-			t.Fatalf("the bot's send reads as %+v", call)
+		call := naming.Call(naming.Name("host", "send"), []byte(`{}`), "")
+		if call.Kind != harness.Host || call.Server != "host" || call.Action != "send" {
+			t.Fatalf("the host's send reads as %+v", call)
 		}
 		call = naming.Call(naming.Name("mail", "search"), []byte(`{}`), "")
 		if call.Kind != harness.Connector || call.Server != "mail" || call.Action != "search" {

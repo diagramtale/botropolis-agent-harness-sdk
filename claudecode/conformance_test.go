@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,9 +21,9 @@ import (
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness/harnesstest"
 )
 
-// hookSocketEnv names, in the hook process's environment, the socket of
-// the test's gate: this test binary, started with it, is the gate hook.
-const hookSocketEnv = "CLAUDECODE_TEST_GATE"
+// hookEnv, set, makes this test binary the hook, as claude-harness hook
+// is: RunHook.
+const hookEnv = "CLAUDECODE_TEST_HOOK"
 
 // standInEnv, set, makes this test binary the stand-in claude.
 const standInEnv = "CLAUDECODE_TEST_CLAUDE"
@@ -33,8 +34,12 @@ func TestMain(m *testing.M) {
 		_ = os.Unsetenv(standInEnv)
 		os.Exit(standInClaude(os.Args[1:], os.Stdin, os.Stdout))
 	}
-	if socket, ok := os.LookupEnv(hookSocketEnv); ok {
-		os.Exit(serveHook(socket))
+	if _, ok := os.LookupEnv(hookEnv); ok {
+		if err := claude.RunHook(context.Background(), os.Stdin, os.Stdout); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(2)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -138,73 +143,9 @@ func runBash(hook string, input map[string]any) (string, bool) {
 	return string(ran), err != nil
 }
 
-// serveHook is the gate hook, as a bot's program runs it: Claude Code's
-// input on standard input, the decision asked of the gate at socket.
-func serveHook(socket string) int {
-	decide := func(ctx context.Context, call harness.ToolCall) (harness.Decision, error) {
-		var d net.Dialer
-		conn, err := d.DialContext(ctx, "unix", socket)
-		if err != nil {
-			return harness.Decision{}, err
-		}
-		defer conn.Close()
-		if err = json.NewEncoder(conn).Encode(call); err != nil {
-			return harness.Decision{}, err
-		}
-		var decision harness.Decision
-		err = json.NewDecoder(conn).Decode(&decision)
-		return decision, err
-	}
-	if err := claude.Hook(claude.Naming{BotServer: "bot"})(context.Background(), os.Stdin, os.Stdout, decide); err != nil {
-		os.Stderr.WriteString(err.Error() + "\n")
-		return 2
-	}
-	return 0
-}
-
-// serveGate answers each connection's call with gate's decision, until
-// the test ends; with no gate, nothing listens.
-func serveGate(t *testing.T, gate harness.Gate) string {
-	t.Helper()
-	socket := filepath.Join(shortDir(t), "gate.sock")
-	if gate == nil {
-		return socket
-	}
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			var call harness.ToolCall
-			if json.NewDecoder(conn).Decode(&call) == nil {
-				_ = json.NewEncoder(conn).Encode(gate.Decide(context.Background(), call))
-			}
-			_ = conn.Close()
-		}
-	}()
-	return socket
-}
-
-// shortDir is a folder whose path a Unix socket's fits in.
-func shortDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "cc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
-}
-
 // Claude Code keeps the harness contract, against a stand-in claude
-// (standInClaude) and this test binary as its gate hook, both this test
-// binary.
+// (standInClaude) whose hook (RunHook) reaches the gate through the
+// harness's socket: both this test binary.
 func TestClaudeCodeConforms(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -217,11 +158,56 @@ func TestClaudeCodeConforms(t *testing.T) {
 		if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		options.Env = append(options.Env, hookSocketEnv+"="+serveGate(t, gate))
-		h, err := claude.New(options, claude.Config{Program: program, Hook: []string{os.Args[0]}, Token: func() (string, error) { return "", nil }})
+		options.Env = append(options.Env, hookEnv+"=1")
+		options.Gate = gate
+		h, err := claude.New(options, claude.Config{Program: program, Hook: []string{self}, Token: func() (string, error) { return "", nil }})
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = h.Close() })
 		return h
 	})
+}
+
+// The hook trusts only the harness's own socket: with none in its
+// environment, none listening, or one another process holds, it fails,
+// which blocks the call.
+func TestTheHookTrustsOnlyItsHarness(t *testing.T) {
+	const input = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/"}`
+	t.Setenv(claude.GateSocketEnv, "")
+	if err := claude.RunHook(context.Background(), strings.NewReader(input), io.Discard); err == nil {
+		t.Fatal("ran with no socket")
+	}
+	dir, err := os.MkdirTemp("", "cc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "gate.sock")
+	t.Setenv(claude.GateSocketEnv, socket)
+	t.Setenv(claude.GatePIDEnv, strconv.Itoa(os.Getpid()))
+	if err := claude.RunHook(context.Background(), strings.NewReader(input), io.Discard); err == nil {
+		t.Fatal("ran with nothing listening")
+	}
+	// A server this process holds, but the hook is told to expect another.
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("allow\n"))
+			_ = conn.Close()
+		}
+	}()
+	t.Setenv(claude.GatePIDEnv, strconv.Itoa(os.Getpid()+1))
+	err = claude.RunHook(context.Background(), strings.NewReader(input), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "not the harness") {
+		t.Fatalf("a socket another process holds: %v", err)
+	}
 }

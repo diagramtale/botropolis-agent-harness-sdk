@@ -9,7 +9,7 @@ import (
 const PromptID = "prompt"
 
 // Steering takes messages into a running turn (Capabilities.Steering). The
-// runtime makes one per turn and offers it messages; the harness attaches
+// host makes one per turn and offers it messages; the harness attaches
 // a writer as the turn starts and detaches it as the turn's input closes.
 // Its zero value is ready.
 type Steering struct {

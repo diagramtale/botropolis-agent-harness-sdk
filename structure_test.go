@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -47,10 +48,11 @@ func under(path string, root string) bool {
 	return path == module+"/"+root || strings.HasPrefix(path, module+"/"+root+"/")
 }
 
-// The packages stay apart. harness imports only the standard library;
-// claudecode imports only harness and the standard library; and nothing
-// here imports anything outside this module and the standard library, so
-// no bot runtime and no bot is a dependency of the SDK.
+// The packages stay apart. Nothing here imports anything outside this
+// module and the standard library, so no host is a dependency of the SDK;
+// harness imports only the standard library; harness/wire and
+// harness/harnesstest only the contract; claudecode only the contract and
+// itself; and only cmd/ puts them together.
 func TestThePackagesStayApart(t *testing.T) {
 	for _, p := range packages(t) {
 		code := p.Imports
@@ -60,29 +62,86 @@ func TestThePackagesStayApart(t *testing.T) {
 				t.Errorf("%s imports %s: only this module and the standard library", p.ImportPath, imported)
 			}
 		}
+		var may []string
 		switch {
 		case p.ImportPath == module+"/harness":
-			for _, imported := range code {
-				if strings.Contains(strings.Split(imported, "/")[0], ".") {
-					t.Errorf("harness imports %s: only the standard library", imported)
+			may = nil
+		case under(p.ImportPath, "harness"):
+			may = []string{"harness"}
+		case under(p.ImportPath, "claudecode"):
+			may = []string{"harness", "claudecode"}
+		default:
+			continue
+		}
+		for _, imported := range code {
+			if !strings.HasPrefix(imported, module+"/") {
+				continue
+			}
+			ok := imported == module+"/harness" && len(may) > 0
+			for _, root := range may {
+				if root != "harness" && under(imported, root) {
+					ok = true
 				}
 			}
-		case under(p.ImportPath, "claudecode"):
-			for _, imported := range code {
-				if strings.HasPrefix(imported, module+"/") && !under(imported, "harness") && !under(imported, "claudecode") {
-					t.Errorf("%s imports %s: Claude Code's harness knows only the contract", p.ImportPath, imported)
+			if !ok {
+				t.Errorf("%s imports %s: it knows only the contract", p.ImportPath, imported)
+			}
+		}
+	}
+}
+
+// The SDK knows no host: its Go code, tests aside, never says bot,
+// Botropolis or runtime (the module's own path aside), and imports no
+// package named runtime.
+func TestTheSDKKnowsNoHost(t *testing.T) {
+	words := regexp.MustCompile(`(?i)\b(bots?|runtimes?)\b|botropolis`)
+	for _, p := range packages(t) {
+		for _, file := range p.GoFiles {
+			data, err := os.ReadFile(filepath.Join(p.Dir, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := strings.ReplaceAll(string(data), module, "")
+			for i, line := range strings.Split(text, "\n") {
+				if word := words.FindString(line); word != "" {
+					t.Errorf("%s:%d says %q: the SDK serves any host", filepath.Join(p.ImportPath, file), i+1, word)
 				}
 			}
 		}
 	}
 }
 
-// Outside claudecode, no Go code mentions Claude Code's formats: its
+// The SDK is public: nothing in it, docs and tests included, names a
+// private repository, host or note.
+func TestNothingPrivate(t *testing.T) {
+	out, err := exec.Command("git", "ls-files").Output()
+	if err != nil {
+		t.Skipf("git ls-files: %v", err)
+	}
+	private := regexp.MustCompile(`(?i)wrapper-bots|bot-dev-sdk|botdevteam|devteam|life-admin|bill-splitter|inbox-listener|price-watcher|budgeting|harness-contract-design|\btask \d+|§`)
+	for _, file := range strings.Fields(string(out)) {
+		if file == "structure_test.go" {
+			continue
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if found := private.FindString(line); found != "" {
+				t.Errorf("%s:%d names %q, which is private", file, i+1, found)
+			}
+		}
+	}
+}
+
+// Outside Claude Code's harness (claudecode and its program,
+// cmd/claude-harness), no Go code mentions Claude Code's formats: its
 // hook's input and output, its MCP tool names, its environment.
 func TestClaudeCodesFormatsStayInClaudecode(t *testing.T) {
 	formats := []string{"mcp__", "PreToolUse", "tool_name", "tool_input", "hookSpecificOutput", "CLAUDE_"}
 	for _, p := range packages(t) {
-		if under(p.ImportPath, "claudecode") {
+		if under(p.ImportPath, "claudecode") || under(p.ImportPath, "cmd/claude-harness") {
 			continue
 		}
 		for _, file := range p.GoFiles {
@@ -142,7 +201,7 @@ func TestTheContract(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"Harness", "Turn", "Result", "Answer", "Call", "Usage", "Steering", "Kind", "ToolCall", "Gate", "Decision", "Naming", "Options", "MCPServer", "Agent", "Capabilities", "Auth", "Protected", "HookFunc", "PromptID"} {
+	for _, name := range []string{"Harness", "Turn", "Result", "Answer", "Call", "Usage", "Steering", "Kind", "ToolCall", "Gate", "Decision", "Naming", "Options", "MCPServer", "Agent", "Capabilities", "Auth", "Protected", "PromptID"} {
 		if !declared[name] {
 			t.Errorf("harness does not declare %s", name)
 		}

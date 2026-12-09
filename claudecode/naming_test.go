@@ -13,7 +13,7 @@ import (
 // with the command, paths and pattern its input holds; an unknown tool is
 // harness.Other.
 func TestClaudeCodesToolsMapToKinds(t *testing.T) {
-	naming := claude.Naming{BotServer: "testbot"}
+	naming := claude.Naming{HostServer: "testbot"}
 	for _, c := range []struct {
 		name, input string
 		want        harness.ToolCall
@@ -34,7 +34,7 @@ func TestClaudeCodesToolsMapToKinds(t *testing.T) {
 		{"Task", `{"prompt":"x"}`, harness.ToolCall{Kind: harness.Delegate}},
 		{"Agent", `{"prompt":"x"}`, harness.ToolCall{Kind: harness.Delegate}},
 		{"ToolSearch", `{"query":"select:x"}`, harness.ToolCall{Kind: harness.Schema}},
-		{"mcp__testbot__send", `{"text":"hi"}`, harness.ToolCall{Kind: harness.Bot, Server: "testbot", Action: "send"}},
+		{"mcp__testbot__send", `{"text":"hi"}`, harness.ToolCall{Kind: harness.Host, Server: "testbot", Action: "send"}},
 		{"mcp__claude_ai_Gmail__search_threads", `{"query":"q"}`, harness.ToolCall{Kind: harness.Connector, Server: "claude_ai_Gmail", Action: "search_threads", Title: "Gmail"}},
 		{"mcp__claude_ai_Gmail_64f09809__reply", `{}`, harness.ToolCall{Kind: harness.Connector, Server: "claude_ai_Gmail_64f09809", Action: "reply", Title: "Gmail"}},
 		{"mcp__claude_ai_Google_Calendar__create_event", `{}`, harness.ToolCall{Kind: harness.Connector, Server: "claude_ai_Google_Calendar", Action: "create_event", Title: "Google Calendar"}},
@@ -53,7 +53,7 @@ func TestClaudeCodesToolsMapToKinds(t *testing.T) {
 }
 
 func TestClaudeCodesNamesReadBack(t *testing.T) {
-	naming := claude.Naming{BotServer: "testbot"}
+	naming := claude.Naming{HostServer: "testbot"}
 	if got := naming.Name("testbot", "send"); got != "mcp__testbot__send" {
 		t.Fatalf("Name = %q", got)
 	}

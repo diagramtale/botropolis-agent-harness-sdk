@@ -14,14 +14,14 @@ import (
 
 // runHook runs the hook on one PreToolUse input with decide, and returns
 // what it printed.
-func runHook(t *testing.T, input string, decide func(context.Context, harness.ToolCall) (harness.Decision, error)) (string, error) {
+func runHook(t *testing.T, input string, decide claude.Decide) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := claude.Hook(claude.Naming{BotServer: "testbot"})(context.Background(), strings.NewReader(input), &out, decide)
+	err := claude.Hook(claude.Naming{HostServer: "testbot"})(context.Background(), strings.NewReader(input), &out, decide)
 	return out.String(), err
 }
 
-func deciding(d harness.Decision) func(context.Context, harness.ToolCall) (harness.Decision, error) {
+func deciding(d harness.Decision) claude.Decide {
 	return func(context.Context, harness.ToolCall) (harness.Decision, error) { return d, nil }
 }
 
@@ -72,8 +72,7 @@ func TestTheHookPrintsClaudeCodesDecisions(t *testing.T) {
 	}
 }
 
-// A gate that can't be reached is an error, which the bot's program turns
-// into a blocked call (exit status 2).
+// A gate that can't be reached is an error, which blocks the call.
 func TestTheHookReturnsAnUnreachableGate(t *testing.T) {
 	_, err := runHook(t, `{"tool_name":"Read","tool_input":{"file_path":"/x"}}`, func(context.Context, harness.ToolCall) (harness.Decision, error) {
 		return harness.Decision{}, errors.New("no socket")
@@ -85,11 +84,11 @@ func TestTheHookReturnsAnUnreachableGate(t *testing.T) {
 
 // The settings run the hook before every tool call and keep hooks on.
 func TestTheSettingsRunTheHook(t *testing.T) {
-	data, err := claude.Settings([]string{"/Applications/My Bot/mybot", "gate"})
+	data, err := claude.Settings([]string{"/Applications/My Tools/claude-harness", "hook"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"disableAllHooks":false,"hooks":{"PreToolUse":[{"hooks":[{"command":"\"/Applications/My Bot/mybot\" gate","type":"command"}],"matcher":"*"}]}}`
+	const want = `{"disableAllHooks":false,"hooks":{"PreToolUse":[{"hooks":[{"command":"\"/Applications/My Tools/claude-harness\" hook","type":"command"}],"matcher":"*"}]}}`
 	if string(data) != want {
 		t.Fatalf("settings = %s", data)
 	}

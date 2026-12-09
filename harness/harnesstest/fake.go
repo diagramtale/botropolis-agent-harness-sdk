@@ -20,7 +20,7 @@ type Fake struct {
 	// Gate is the gate every tool call goes through; with none, every
 	// call is refused, as an unreachable gate's would be.
 	Gate harness.Gate
-	// Names is the harness's naming; Naming{BotServer: "bot"} when nil.
+	// Names is the harness's naming; Naming{HostServer: "host"} when nil.
 	Names harness.Naming
 	// SignedOut makes Auth say no turn can run, with SignInLine.
 	SignedOut  bool
@@ -182,12 +182,12 @@ func (f *Fake) Capabilities() harness.Capabilities {
 	return harness.Capabilities{Steering: !f.Lacks.Steering, Connectors: !f.Lacks.Connectors, Agents: !f.Lacks.Agents, Effort: !f.Lacks.Effort}
 }
 
-// Naming is Names, or Naming{BotServer: "bot"}.
+// Naming is Names, or Naming{HostServer: "host"}.
 func (f *Fake) Naming() harness.Naming {
 	if f.Names != nil {
 		return f.Names
 	}
-	return Naming{BotServer: "bot"}
+	return Naming{HostServer: "host"}
 }
 
 // Protected are Guarded.

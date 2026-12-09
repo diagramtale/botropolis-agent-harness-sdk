@@ -1,5 +1,5 @@
 // Package harnesstest is for testing with the harness contract: a fake
-// harness for the runtime's and bots' tests (Fake), a naming of tools by
+// harness for hosts' tests (Fake), a naming of tools by
 // their kinds (Naming), and the conformance suite every harness passes
 // (Conformance).
 package harnesstest
@@ -16,9 +16,9 @@ import (
 // "read", "search", "write", "edit", "fetch", "delegate", "schema"), and
 // an MCP server's tool as <server>/<action>. A shell call's input has its
 // "command"; any call's "path" is a path it names, and a search's
-// "pattern" is its glob. BotServer is the runtime's MCP server's name.
+// "pattern" is its glob. HostServer is the host's MCP server's name.
 type Naming struct {
-	BotServer string
+	HostServer string
 }
 
 var _ harness.Naming = Naming{}
@@ -33,8 +33,8 @@ func (n Naming) Call(name string, input json.RawMessage, cwd string) harness.Too
 	}
 	if server, action, ok := strings.Cut(name, "/"); ok {
 		call.Kind, call.Server, call.Action = harness.Connector, server, action
-		if server == n.BotServer {
-			call.Kind = harness.Bot
+		if server == n.HostServer {
+			call.Kind = harness.Host
 		}
 		call.Title = strings.ReplaceAll(server, "_", " ")
 		return call
