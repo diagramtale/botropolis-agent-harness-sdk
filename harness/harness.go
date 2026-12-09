@@ -179,6 +179,9 @@ type Capabilities struct {
 	Agents bool
 	// Effort is honouring Turn.Effort.
 	Effort bool
+	// Setup is installing and signing the agent in without a terminal
+	// (Setup, SetupOf).
+	Setup bool
 }
 
 // Missing returns the capabilities needs names that c lacks, by name.
@@ -192,6 +195,7 @@ func (c Capabilities) Missing(needs Capabilities) []string {
 		{"connectors", needs.Connectors, c.Connectors},
 		{"agents", needs.Agents, c.Agents},
 		{"effort", needs.Effort, c.Effort},
+		{"setup", needs.Setup, c.Setup},
 	} {
 		if capability.need && !capability.have {
 			missing = append(missing, capability.name)

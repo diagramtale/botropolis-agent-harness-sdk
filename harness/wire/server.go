@@ -140,6 +140,8 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return h.Probe(ctx, probe.Call)
+	case methodSetupInstalled, methodSetupInstall, methodSetupSignIn, methodSetupFinish, methodSetupConnectors:
+		return s.setup(ctx, h, method, params)
 	case methodNamingCall:
 		var call namingCallParams
 		if err := decode(method, params, &call); err != nil {
@@ -220,4 +222,31 @@ func (s *server) run(ctx context.Context, h harness.Harness, params json.RawMess
 		s.mu.Unlock()
 	}()
 	return h.Run(ctx, turn)
+}
+
+// setup answers Setup's requests, when the harness has it.
+func (s *server) setup(ctx context.Context, h harness.Harness, method string, params json.RawMessage) (any, error) {
+	setup, ok := h.(harness.Setup)
+	if !ok {
+		return nil, noMethod(method)
+	}
+	switch method {
+	case methodSetupInstalled:
+		return setup.Installed(ctx), nil
+	case methodSetupInstall:
+		return setup.Install(ctx)
+	case methodSetupSignIn:
+		return setup.StartSignIn(ctx)
+	case methodSetupFinish:
+		var finish finishParams
+		if err := decode(method, params, &finish); err != nil {
+			return nil, err
+		}
+		return setup.FinishSignIn(ctx, finish.Code)
+	}
+	connectors, err := setup.Connectors(ctx)
+	if connectors == nil {
+		connectors = []string{}
+	}
+	return connectors, err
 }

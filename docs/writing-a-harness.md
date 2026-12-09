@@ -33,8 +33,16 @@ the host keeps.
 | `Auth` | Say whether a turn can run now; if it can't, give the one line telling the person how to sign in, naming your own program's command. |
 | `Capabilities` | Say what you support honestly. A host won't start on a harness lacking something it needs. |
 | `Naming` | Turn your tool names into `harness.ToolCall` (kind, command, paths, pattern, MCP server and action). For a write or an edit, give the `Content` the file would hold once it ran, or nil when you can't say. Name the host's MCP tools, and give a shell call for a command. |
-| `Protected` | List your own files and variables, such as your login, settings and token: no tool call may touch them. List your programs in `NoExec` (the agent's, and your hook's): a shell command running one would run a turn no gate stands before. |
+| `Protected` | List your own files and variables, such as your login, settings and token: no tool call may touch them. List your programs in `NoExec` (the agent's, and your hook's): a shell command running one would run a turn no gate stands before. The host reads `Protected` once, at start: if your `Setup.Install` can put your agent in place while the host runs, list where it installs whether it is there yet or not. |
 | `Probe(ctx, call)` | Put a call through your real path to the gate and return the decision. If the gate can't be reached, return an error or a refusal. |
+
+**`harness.Setup`, optional.** Implement it, and say `Setup` in your
+`Capabilities`, so a host can install and sign your agent in with no
+terminal: `Installed`, `Install` (for this user, no admin rights; one
+at a time), `StartSignIn` (the page to open, and whether it gives a
+code), `FinishSignIn(code)` (the code is a secret: never log it nor put
+it in an error) and `Connectors`. Your program must start without your
+agent installed, answering `Installed` and `Install`.
 
 If your harness holds anything to release, such as a socket, make it an
 `io.Closer`: `wire.Serve` closes it as the host goes.

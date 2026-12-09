@@ -60,7 +60,10 @@ type Client struct {
 	next  int
 }
 
-var _ harness.Harness = (*Client)(nil)
+var (
+	_ harness.Harness = (*Client)(nil)
+	_ harness.Setup   = (*Client)(nil)
+)
 
 // Start starts the harness program launcher names and opens the contract
 // with options: it fails, and the program is stopped, when the program
@@ -299,6 +302,48 @@ func (c *Client) Probe(ctx context.Context, call harness.ToolCall) (harness.Deci
 	var decision harness.Decision
 	err := c.conn.call(ctx, methodProbe, probeParams{Call: call}, &decision)
 	return decision, err
+}
+
+// A Client is a harness.Setup whatever its program: harness.SetupOf
+// takes it only when the program's Capabilities say it has Setup, and a
+// program without it answers each call with an error.
+
+// Installed asks the program; not installed when it does not answer.
+func (c *Client) Installed(ctx context.Context) harness.Install {
+	var install harness.Install
+	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	_ = c.conn.call(ctx, methodSetupInstalled, struct{}{}, &install)
+	return install
+}
+
+// Install asks the program to install its agent, for as long as ctx
+// lets it.
+func (c *Client) Install(ctx context.Context) (harness.Install, error) {
+	var install harness.Install
+	err := c.conn.call(ctx, methodSetupInstall, struct{}{}, &install)
+	return install, err
+}
+
+// StartSignIn asks the program to start a sign-in.
+func (c *Client) StartSignIn(ctx context.Context) (harness.SignInStart, error) {
+	var start harness.SignInStart
+	err := c.conn.call(ctx, methodSetupSignIn, struct{}{}, &start)
+	return start, err
+}
+
+// FinishSignIn hands the program the code.
+func (c *Client) FinishSignIn(ctx context.Context, code string) (harness.Auth, error) {
+	var auth harness.Auth
+	err := c.conn.call(ctx, methodSetupFinish, finishParams{Code: code}, &auth)
+	return auth, err
+}
+
+// Connectors asks the program.
+func (c *Client) Connectors(ctx context.Context) ([]string, error) {
+	var connectors []string
+	err := c.conn.call(ctx, methodSetupConnectors, struct{}{}, &connectors)
+	return connectors, err
 }
 
 // Naming is the program's naming, asked of it call by call.

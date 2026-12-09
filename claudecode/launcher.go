@@ -206,7 +206,7 @@ func (l Launcher) Run(ctx context.Context, turn harness.Turn) (harness.Result, e
 	// output can't be read, so Wait never blocks.
 	ctx, kill := context.WithCancel(ctx)
 	defer kill()
-	command := exec.CommandContext(ctx, l.Program, args...)
+	command := exec.CommandContext(ctx, l.program(), args...)
 	command.Dir = l.WorkDir
 	command.Env = append(append(append(os.Environ(), "CLAUDE_CONFIG_DIR="+l.ConfigDir), l.Env...), turn.Env...)
 	if token := l.token(); token != "" {
@@ -421,7 +421,7 @@ const (
 // Login runs Claude Code interactively in its configuration, for the
 // person to sign in with /login.
 func (l Launcher) Login(ctx context.Context) error {
-	command := exec.CommandContext(ctx, l.Program)
+	command := exec.CommandContext(ctx, l.program())
 	command.Dir = l.WorkDir
 	command.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+l.ConfigDir)
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr

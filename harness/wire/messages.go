@@ -23,7 +23,19 @@ const (
 	methodNamingShell  = "naming.shell"
 	methodDecide       = "decide"
 	methodAnswer       = "answer"
+
+	// Setup's (harness.Setup), answered only by a harness that has it.
+	methodSetupInstalled  = "setup.installed"
+	methodSetupInstall    = "setup.install"
+	methodSetupSignIn     = "setup.sign_in"
+	methodSetupFinish     = "setup.finish_sign_in"
+	methodSetupConnectors = "setup.connectors"
 )
+
+// finishParams are setup.finish_sign_in's: the code is a secret.
+type finishParams struct {
+	Code string `json:"code"`
+}
 
 // initParams opens the pipe: the host's protocol and the harness's
 // options, but the gate, which is reached by decide.

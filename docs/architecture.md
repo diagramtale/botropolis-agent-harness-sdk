@@ -17,7 +17,7 @@
 
 | Package | What it is | May import |
 |---|---|---|
-| `harness` | The contract: `Harness`, `Turn`, `Result`, `Steering`, `ToolCall`, `Kind`, `Gate`, `Decision`, `Naming`, `Options`, `Capabilities`, `Auth`, `Protected` | the standard library |
+| `harness` | The contract: `Harness`, `Turn`, `Result`, `Steering`, `ToolCall`, `Kind`, `Gate`, `Decision`, `Naming`, `Options`, `Capabilities`, `Auth`, `Protected`, `Setup` | the standard library |
 | `harness/wire` | The contract over a pipe: `Start` (a host's side, a `Harness` backed by a program) and `Serve` (a program's side, serving any `Harness`) | `harness` |
 | `harness/harnesstest` | A fake `Harness` and `Naming` for tests, and `Conformance`, the suite every harness passes | `harness` |
 | `claudecode` | Claude Code as a `Harness`: the launcher, the stream-json steering, `Naming` for Claude Code's tool names, the PreToolUse `Hook` and its gate socket, `Settings`, sign-in (`claudetoken`) | `harness` |
@@ -40,6 +40,7 @@ input and output. The program's standard error is the host's to log.
 | host | `run`, `steer`, `cancel` | A turn; a message into the running turn (its result: whether it was taken); a notification ending a running turn. |
 | host | `started`, `forget`, `auth`, `capabilities`, `protected`, `probe` | The contract's methods. |
 | host | `naming.call`, `naming.name`, `naming.shell` | `harness.Naming`'s methods. |
+| host | `setup.installed`, `setup.install`, `setup.sign_in`, `setup.finish_sign_in`, `setup.connectors` | `harness.Setup`'s methods, of a harness whose capabilities say `setup`; another answers them with an error. The code goes only as `setup.finish_sign_in`'s argument. |
 | harness | `decide` | The host's gate on a tool call. |
 | harness | `answer` | A notification: an answer of the running turn, as it comes. |
 
@@ -91,5 +92,17 @@ put to the gate, as when the host has gone, is refused.
   host can check, before any turn, that the gate is in the way.
 - `Auth`: whether a turn can run now, and if not, the line saying how to
   sign the agent in (for Claude Code, `claude-harness login`).
-- `Capabilities`: steering, connectors, subagents and effort. A host
-  names what it needs, and won't start on a harness that lacks any of it.
+- `Capabilities`: steering, connectors, subagents, effort and setup. A
+  host names what it needs, and won't start on a harness that lacks any
+  of it.
+- `Setup` (optional, `harness.SetupOf`): installing and signing the agent
+  in with no terminal, for a host set up from a chat app. `Installed`
+  and `Install` say whether the agent's program is on this machine and
+  install it for this user; `StartSignIn` gives the page the person
+  signs in at, and `FinishSignIn` takes the code that page gives;
+  `Connectors` names the person's own connectors the agent has. Claude
+  Code's runs Anthropic's installer (`claude.ai/install.sh`, into
+  `~/.local/bin`), and holds `claude auth login` between the two sign-in
+  calls, confirming with `claude auth status`. A harness program starts
+  without its agent installed: only `Installed` and `Install` work until
+  it is.

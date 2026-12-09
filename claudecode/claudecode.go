@@ -31,6 +31,9 @@ type Config struct {
 	// SignIn is the line telling the person how to sign Claude in, when it
 	// is not; "Claude isn't signed in." when empty.
 	SignIn string
+	// InstallScript is the address of the installer Install runs;
+	// Anthropic's (InstallScript) when empty.
+	InstallScript string
 	// The turn timeouts (Launcher); the defaults when zero.
 	AfterResult, TurnLimit, KillAfter time.Duration
 }
@@ -43,7 +46,12 @@ type Harness struct {
 	hook   []string
 	signIn string
 	gate   *gateServer
+	// installer installs Claude Code, and signing signs it in (Setup).
+	installer installer
+	signing   signIn
 }
+
+var _ harness.Setup = (*Harness)(nil)
 
 var _ harness.Harness = (*Harness)(nil)
 
@@ -97,9 +105,10 @@ func New(options harness.Options, config Config) (*Harness, error) {
 			TurnLimit:      config.TurnLimit,
 			KillAfter:      config.KillAfter,
 		},
-		hook:   config.Hook,
-		signIn: signIn,
-		gate:   gate,
+		hook:      config.Hook,
+		signIn:    signIn,
+		gate:      gate,
+		installer: installer{script: config.InstallScript},
 	}, nil
 }
 
@@ -142,9 +151,10 @@ func (h *Harness) Auth() harness.Auth {
 }
 
 // Capabilities: Claude Code steers, brings the person's claude.ai
-// connectors, runs subagents and takes an effort.
+// connectors, runs subagents, takes an effort, and is installed and
+// signed in without a terminal.
 func (*Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{Steering: true, Connectors: true, Agents: true, Effort: true}
+	return harness.Capabilities{Steering: true, Connectors: true, Agents: true, Effort: true, Setup: true}
 }
 
 // Naming is Claude Code's, the host's MCP server's tools the host's.
@@ -191,26 +201,21 @@ func (h *Harness) Probe(ctx context.Context, call harness.ToolCall) (harness.Dec
 	return readDecision(out)
 }
 
-// claudeInstalls are where Claude Code's installers put `claude`, besides
-// the PATH's: a shell command may run none of them.
-func claudeInstalls() []string {
-	user, _ := os.UserHomeDir()
-	return []string{
-		filepath.Join(user, ".local", "bin", "claude"), filepath.Join(user, ".claude", "local"),
-		"/opt/homebrew/bin/claude", "/usr/local/bin/claude", filepath.Join(user, ".local", "share", "claude"),
-	}
-}
-
-// programs are the programs of this harness that exist: Claude Code as
-// Config.Program names it, wherever it is installed, and the hook's
-// program; each also by its real path, and Claude Code's by the folder
-// of versions its installer keeps beside the one linked.
+// programs are the programs of this harness: wherever Claude Code's
+// installers put it, whether it is there yet or not, as Install may put
+// it there while the harness runs and the host reads Protected once;
+// and those that exist: Claude Code as Config.Program names it, and the
+// hook's program, each also by its real path, and Claude Code's by the
+// folder of versions its installer keeps beside the one linked.
 func (h *Harness) programs() []string {
 	var programs []string
 	add := func(path string) {
 		if path != "" && !slices.Contains(programs, path) {
 			programs = append(programs, path)
 		}
+	}
+	for _, install := range claudeInstalls() {
+		add(install)
 	}
 	candidates := append([]string{h.Program}, claudeInstalls()...)
 	if len(h.hook) > 0 {
