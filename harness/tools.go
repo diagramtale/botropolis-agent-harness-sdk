@@ -63,6 +63,13 @@ type ToolCall struct {
 	// Paths are the files and folders the call names, as it names them:
 	// relative ones are in Cwd. Any kind of call may name some.
 	Paths []string `json:"paths,omitempty"`
+	// Content is, for a Write or Edit call, what the file at Paths[0]
+	// would hold once the call ran, as the harness works it out from the
+	// agent's input: a write's content, or the file as it is now with the
+	// edit applied. It is nil when the harness cannot say, as for an
+	// input it cannot read: a gate checking what is written refuses the
+	// call then.
+	Content *string `json:"content,omitempty"`
 	// Pattern is a Search call's glob, under Paths[0] when it names a
 	// folder, else Cwd.
 	Pattern string `json:"pattern,omitempty"`

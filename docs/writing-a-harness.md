@@ -32,7 +32,7 @@ the host keeps.
 | `Started`, `Forget` | Report whether a conversation is ongoing, and end it. |
 | `Auth` | Say whether a turn can run now; if it can't, give the one line telling the person how to sign in, naming your own program's command. |
 | `Capabilities` | Say what you support honestly. A host won't start on a harness lacking something it needs. |
-| `Naming` | Turn your tool names into `harness.ToolCall` (kind, command, paths, pattern, MCP server and action). Name the host's MCP tools, and give a shell call for a command. |
+| `Naming` | Turn your tool names into `harness.ToolCall` (kind, command, paths, pattern, MCP server and action). For a write or an edit, give the `Content` the file would hold once it ran, or nil when you can't say. Name the host's MCP tools, and give a shell call for a command. |
 | `Protected` | List your own files and variables, such as your login, settings and token: no tool call may touch them. List your programs in `NoExec` (the agent's, and your hook's): a shell command running one would run a turn no gate stands before. |
 | `Probe(ctx, call)` | Put a call through your real path to the gate and return the decision. If the gate can't be reached, return an error or a refusal. |
 

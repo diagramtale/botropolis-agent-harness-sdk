@@ -309,7 +309,8 @@ func TestTheHostsOtherServers(t *testing.T) {
 	if len(config.MCPServers) != 2 || slack.Command != "/bin/testbot" || !slices.Equal(slack.Args, []string{"slack-mcp"}) || slack.AlwaysLoad {
 		t.Fatalf("servers = %+v", config.MCPServers)
 	}
-	for _, bad := range [][]harness.MCPServer{{{Name: "testbot", Command: []string{"/bin/x"}}}, {{Name: "slack"}}, {{Command: []string{"/bin/x"}}}} {
+	twice := []harness.MCPServer{{Name: "slack", Command: []string{"/bin/x"}}, {Name: "slack", Command: []string{"/bin/y"}}}
+	for _, bad := range [][]harness.MCPServer{{{Name: "testbot", Command: []string{"/bin/x"}}}, {{Name: "slack"}}, {{Command: []string{"/bin/x"}}}, twice} {
 		l.Servers = bad
 		if _, err := l.Args(harness.Turn{}); err == nil {
 			t.Errorf("servers %+v were taken", bad)

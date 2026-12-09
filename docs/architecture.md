@@ -69,8 +69,9 @@ put to the gate, as when the host has gone, is refused.
      Claude Code's format. A hook that can't reach the gate blocks the
      call.
    - An in-process harness calls `Options.Gate`.
-4. The gate judges the call by its `Kind`, `Paths`, `Command`, and for an
-   MCP tool `Server` and `Action`. It never looks at a harness's own tool
+4. The gate judges the call by its `Kind`, `Paths`, `Command`, a write's
+   or an edit's `Content` (what the file would hold once it ran), and for
+   an MCP tool `Server` and `Action`. It never looks at a harness's own tool
    names. A shell call it allows may come back with a command to run
    instead (`Decision.Command`).
 5. The harness returns a `harness.Result`.

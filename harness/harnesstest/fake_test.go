@@ -2,6 +2,9 @@ package harnesstest_test
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -48,5 +51,29 @@ func TestMissingCapabilities(t *testing.T) {
 	missing := have.Missing(harness.Capabilities{Steering: true, Connectors: true})
 	if len(missing) != 1 || missing[0] != "connectors" {
 		t.Fatalf("missing = %q", missing)
+	}
+}
+
+// The test naming's writes and edits say what they leave in the file.
+func TestTheNamingsWritesSayWhatTheyLeave(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("a b a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	naming := harnesstest.Naming{}
+	for input, want := range map[string]string{
+		`{"path":"f","old":"a","new":"c"}`:                                   "c b a",
+		`{"path":"f","old":"a","new":"c","all":true}`:                        "c b c",
+		`{"path":"f","edits":[{"old":"a","new":"c"},{"old":"b","new":"d"}]}`: "c d a",
+	} {
+		if got := naming.Call("edit", json.RawMessage(input), dir).Content; got == nil || *got != want {
+			t.Errorf("%s: %v", input, got)
+		}
+	}
+	if got := naming.Call("write", json.RawMessage(`{"path":"f","content":"x"}`), dir).Content; got == nil || *got != "x" {
+		t.Errorf("write: %v", got)
+	}
+	if got := naming.Call("edit", json.RawMessage(`{"path":"f","edits":"a"}`), dir).Content; got != nil {
+		t.Errorf("an unreadable edit: %q", *got)
 	}
 }
