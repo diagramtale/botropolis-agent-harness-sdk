@@ -1,0 +1,255 @@
+package wire_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/diagramtale/botropolis-agent-harness-sdk/harness"
+	"github.com/diagramtale/botropolis-agent-harness-sdk/harness/harnesstest"
+	"github.com/diagramtale/botropolis-agent-harness-sdk/harness/wire"
+)
+
+// modeEnv, set, makes this test binary a harness program, serving a Fake
+// that behaves as the mode says.
+const modeEnv = "WIRE_TEST_MODE"
+
+func TestMain(m *testing.M) {
+	if mode, ok := os.LookupEnv(modeEnv); ok {
+		os.Exit(program(mode))
+	}
+	os.Exit(m.Run())
+}
+
+// program serves a Fake over standard input and output, its turns
+// answered as mode says.
+func program(mode string) int {
+	if mode == "old" {
+		// A program speaking another protocol.
+		line, _ := bufio.NewReader(os.Stdin).ReadBytes('\n')
+		var request struct{ ID int64 }
+		_ = json.Unmarshal(line, &request)
+		fmt.Printf(`{"jsonrpc":"2.0","id":%d,"result":{"protocol":99}}`+"\n", request.ID)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return 0
+	}
+	if mode == "silent-death" {
+		fmt.Fprintln(os.Stderr, "no claude here")
+		return 3
+	}
+	err := wire.Serve(context.Background(), os.Stdin, os.Stdout, func(_ context.Context, options harness.Options) (harness.Harness, error) {
+		fake := &harnesstest.Fake{Gate: options.Gate, Names: harnesstest.Naming{HostServer: options.HostTools.Name}, Answer: harnesstest.StandIn}
+		switch mode {
+		case "steer":
+			// It waits for one message steered in, and gives each answer
+			// as it comes.
+			fake.Answer = func(ctx context.Context, turn harness.Turn, agent *harnesstest.Agent) (harness.Result, error) {
+				for len(turn.Steering.Written()) < 2 {
+					select {
+					case <-ctx.Done():
+						return harness.Result{}, ctx.Err()
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+				first := harness.Answer{Text: "first", Answered: []string{harness.PromptID}}
+				turn.OnAnswer(first)
+				second := harness.Answer{Text: "second", Answered: turn.Steering.Written()[1:]}
+				turn.OnAnswer(second)
+				return harness.Result{Text: "second", Answers: []harness.Answer{first, second}}, nil
+			}
+		case "hang":
+			fake.Answer = func(ctx context.Context, turn harness.Turn, agent *harnesstest.Agent) (harness.Result, error) {
+				<-ctx.Done()
+				return harness.Result{Text: "cancelled"}, nil
+			}
+		case "die":
+			// It asks the gate once, then dies, with a call still to make.
+			fake.Answer = func(ctx context.Context, turn harness.Turn, agent *harnesstest.Agent) (harness.Result, error) {
+				agent.Shell(ctx, "echo first")
+				fmt.Fprintln(os.Stderr, "the agent crashed")
+				os.Exit(3)
+				return harness.Result{}, nil
+			}
+		}
+		return fake, nil
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func start(t *testing.T, mode string, options harness.Options) (*wire.Client, error) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := wire.Start(context.Background(), wire.Launcher{Command: []string{self}, Env: []string{modeEnv + "=" + mode}}, options)
+	if err == nil {
+		t.Cleanup(func() { _ = c.Close() })
+	}
+	return c, err
+}
+
+// The contract holds over the pipe: a program serving the Fake conforms.
+func TestTheWireConforms(t *testing.T) {
+	harnesstest.Conformance(t, func(t *testing.T, options harness.Options, gate harness.Gate) harness.Harness {
+		options.Gate = gate
+		c, err := start(t, "standin", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	})
+}
+
+// A message steered in reaches the running turn, and each answer comes
+// back as it is given, before Run returns.
+func TestSteeringAndAnswersCrossThePipe(t *testing.T) {
+	c, err := start(t, "steer", harness.Options{HostTools: harness.MCPServer{Name: "host"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steering := &harness.Steering{}
+	var mu sync.Mutex
+	var answers []string
+	done := make(chan harness.Result)
+	go func() {
+		result, err := c.Run(context.Background(), harness.Turn{Prompt: "hi", Steering: steering, OnAnswer: func(a harness.Answer) {
+			mu.Lock()
+			answers = append(answers, a.Text)
+			mu.Unlock()
+		}})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- result
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !steering.Offer("m1", "and this") {
+		if time.Now().After(deadline) {
+			t.Fatal("the steered message was never taken")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	result := <-done
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(answers, []string{"first", "second"}) {
+		t.Fatalf("answers as they came = %q", answers)
+	}
+	if !result.Answered(harness.PromptID) || !result.Answered("m1") || steering.Unanswered(result.Answers) {
+		t.Fatalf("result = %+v, written %v", result, steering.Written())
+	}
+	if steering.Offer("m2", "late") {
+		t.Fatal("a message was taken after the turn ended")
+	}
+}
+
+// A turn whose context ends is cancelled in the program.
+func TestACancelledTurnEnds(t *testing.T) {
+	c, err := start(t, "hang", harness.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	result, err := c.Run(ctx, harness.Turn{Prompt: "wait"})
+	if err != nil || result.Text != "cancelled" {
+		t.Fatalf("the cancelled turn: %+v, %v", result, err)
+	}
+	if took := time.Since(began); took > wire.CancelGrace {
+		t.Fatalf("the cancelled turn took %v", took)
+	}
+	// The pipe still works after it.
+	if !c.Capabilities().Steering {
+		t.Fatal("the pipe broke with the cancelled turn")
+	}
+}
+
+// A program that dies fails the turn with what it said, and a call it had
+// not yet put to the gate is never allowed: it never reaches the gate.
+func TestADeadProgramFailsTheTurn(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	gate := harnesstest.GateFunc(func(_ context.Context, call harness.ToolCall) harness.Decision {
+		mu.Lock()
+		seen = append(seen, call.Command)
+		mu.Unlock()
+		return harness.Decision{Allowed: true}
+	})
+	c, err := start(t, "die", harness.Options{Gate: gate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Run(context.Background(), harness.Turn{Prompt: "go"})
+	if err == nil || !strings.Contains(err.Error(), "the agent crashed") {
+		t.Fatalf("err = %v", err)
+	}
+	select {
+	case <-c.Exited():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Exited not closed")
+	}
+	if c.Err() == nil {
+		t.Fatal("no error once it died")
+	}
+	if d, err := c.Probe(context.Background(), harness.ToolCall{Kind: harness.Shell, Command: "echo later"}); err == nil && d.Allowed {
+		t.Fatal("a call was allowed after the program died")
+	}
+	if auth := c.Auth(); auth.SignedIn || auth.SignIn == "" {
+		t.Fatalf("auth of a dead program = %+v", auth)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(seen, []string{"echo first"}) {
+		t.Fatalf("the gate saw %q", seen)
+	}
+}
+
+// A program that will not start, or ends before init, says why.
+func TestAProgramThatWillNotStart(t *testing.T) {
+	if _, err := wire.Start(context.Background(), wire.Launcher{Command: []string{"/no/such/harness"}}, harness.Options{}); err == nil {
+		t.Fatal("started a program that does not exist")
+	}
+	_, err := start(t, "silent-death", harness.Options{})
+	if err == nil || !strings.Contains(err.Error(), "no claude here") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A protocol mismatch is refused both ways, naming both versions.
+func TestAProtocolMismatchIsRefused(t *testing.T) {
+	_, err := start(t, "old", harness.Options{})
+	if err == nil || !strings.Contains(err.Error(), "protocol 1") || !strings.Contains(err.Error(), "99") {
+		t.Fatalf("host side: err = %v", err)
+	}
+
+	hostOut, serverIn := io.Pipe()
+	serverOut, hostIn := io.Pipe()
+	go func() {
+		_ = wire.Serve(context.Background(), hostOut, hostIn, func(context.Context, harness.Options) (harness.Harness, error) {
+			return &harnesstest.Fake{}, nil
+		})
+	}()
+	fmt.Fprintln(serverIn, `{"jsonrpc":"2.0","id":1,"method":"init","params":{"protocol":7,"options":{}}}`)
+	line, err := bufio.NewReader(serverOut).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = serverIn.Close()
+	if !strings.Contains(line, `"error"`) || !strings.Contains(line, "protocol 7") || !strings.Contains(line, "this harness 1") {
+		t.Fatalf("harness side: %s", line)
+	}
+}

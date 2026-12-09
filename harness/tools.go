@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 )
 
-// Kind is what a tool does, whatever the agent calls it: the runtime's gate
-// and a bot's policy judge the kind, never a harness's own tool names.
+// Kind is what a tool does, whatever the agent calls it: the host's gate
+// judges the kind, never a harness's own tool names.
 type Kind string
 
 const (
@@ -28,8 +28,8 @@ const (
 	// Schema only loads other tools' schemas into the turn, and does
 	// nothing else.
 	Schema Kind = "schema"
-	// Bot is a tool of the runtime's own MCP server (Options.BotTools).
-	Bot Kind = "bot"
+	// Host is a tool of the host's own MCP server (Options.HostTools).
+	Host Kind = "host"
 	// Connector is a tool of any other MCP server the agent has, such as
 	// the person's Gmail.
 	Connector Kind = "connector"
@@ -42,15 +42,14 @@ func (k Kind) ReadOnly() bool { return k == Read || k == Search }
 
 // ToolCall is one tool call the agent is about to make, as the gate judges
 // it: what the harness made of the agent's own call (Naming.Call), and
-// what the runtime knows of the turn.
+// what the host knows of the turn.
 type ToolCall struct {
-	// Name is the tool's name as the agent calls it, such as "Bash" or
-	// the bot's own send as Claude Code names it: what an approval is
-	// bound to.
+	// Name is the tool's name as the agent calls it, such as "Bash": what
+	// an approval is bound to.
 	Name string `json:"name"`
 	// Kind is what the tool does.
 	Kind Kind `json:"kind"`
-	// Server and Action are, for a Bot or Connector tool, its MCP server's
+	// Server and Action are, for a Host or Connector tool, its MCP server's
 	// name and the tool's name on that server, such as "send".
 	Server string `json:"server,omitempty"`
 	Action string `json:"action,omitempty"`
@@ -80,8 +79,8 @@ type ToolCall struct {
 // The variables of a turn's environment (Turn.Env) the gate reads a call's
 // Conversation and Held from.
 const (
-	ConversationEnv = "BOT_CONVERSATION"
-	HeldEnv         = "BOT_HELD"
+	ConversationEnv = "HOST_CONVERSATION"
+	HeldEnv         = "HOST_HELD"
 )
 
 // Decision is the gate's answer on a tool call.
@@ -92,7 +91,7 @@ type Decision struct {
 	// harness gives it to the agent as the call's result.
 	Reason string `json:"reason,omitempty"`
 	// Command, when set on an allowed Shell call, is the command to run
-	// instead of the agent's: its own, under the bot's sandbox. A harness
+	// instead of the agent's: its own, under the host's sandbox. A harness
 	// that cannot run it instead must refuse the call.
 	Command string `json:"command,omitempty"`
 }
@@ -104,7 +103,7 @@ type Gate interface {
 }
 
 // Naming is how a harness names tools to its agent, and so how the
-// runtime reads the names an agent gives it (an approval asked for by
+// host reads the names an agent gives it (an approval asked for by
 // name, a turn's tools).
 type Naming interface {
 	// Call is the gate's view of a call to the tool the agent names name,
@@ -115,6 +114,6 @@ type Naming interface {
 	// server by.
 	Name(server string, action string) string
 	// Shell is the name and input of a call running command in a shell:
-	// the runtime's canary makes one.
+	// the host probes the gate with one.
 	Shell(command string) (name string, input json.RawMessage)
 }

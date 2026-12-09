@@ -1,29 +1,30 @@
-// Package harness is the agent harness contract: what the Botropolis bot
-// runtime needs of the agent that thinks for a bot, and
-// nothing of how any one agent does it. Claude Code is one implementation
-// (package claudecode); another agent brings its own.
+// Package harness is the agent harness contract: what a host needs of the
+// agent that thinks for it, and nothing of how any one agent does it.
+// Claude Code is one implementation (package claudecode, served as a
+// program by cmd/claude-harness); another agent brings its own.
 //
-// A harness runs a bot's turns (Harness.Run), names its tools in a way the
-// runtime can judge (Naming), and puts every tool call through the bot's
-// gate before it runs (Gate). It imports only the standard library.
+// A harness runs the host's turns (Harness.Run), names its tools in a way
+// the host can judge (Naming), and puts every tool call through the
+// host's gate before it runs (Options.Gate). The host may hold it in
+// process, or start it as a program and speak this contract to it over a
+// pipe (package harness/wire). It imports only the standard library.
 package harness
 
 import (
 	"context"
 	"encoding/json"
-	"io"
 )
 
-// Harness runs an agent's turns for one bot, in one work folder.
+// Harness runs an agent's turns for one host, in one work folder.
 type Harness interface {
-	// Run runs one turn to its end and returns its answers: in the bot's
+	// Run runs one turn to its end and returns its answers: in the host's
 	// ongoing conversation, or, when turn.Fresh, in a session of its own
 	// that it keeps none of. An error means the turn gave no answer.
 	Run(ctx context.Context, turn Turn) (Result, error)
-	// Started reports whether the bot has an ongoing conversation, which
+	// Started reports whether the host has an ongoing conversation, which
 	// its next turn continues.
 	Started() bool
-	// Forget ends the bot's ongoing conversation: its next turn starts a
+	// Forget ends the host's ongoing conversation: its next turn starts a
 	// new one.
 	Forget() error
 	// Auth says whether a turn can run now, and how the person signs the
@@ -34,13 +35,13 @@ type Harness interface {
 	// Naming is how this harness names its tools.
 	Naming() Naming
 	// Protected are the harness's own files and variables, which no tool
-	// call may read or change: the runtime adds them to the bot's gate and
+	// call may read or change: the host adds them to its gate and
 	// sandbox.
 	Protected() Protected
 	// Probe puts one tool call through the harness's real path to the
 	// gate, as a call the agent makes would go, and returns the decision
-	// that came back: the runtime's canary checks, before any turn, that
-	// the gate is in force. An error means the gate could not be reached,
+	// that came back: the host checks with it, before any turn, that the
+	// gate is in force. An error means the gate could not be reached,
 	// which is as good as a refusal.
 	Probe(ctx context.Context, call ToolCall) (Decision, error)
 }
@@ -58,18 +59,18 @@ type Turn struct {
 	// Env is added to this turn's environment, after the harness's own:
 	// its tool calls' and so its gate's.
 	Env []string
-	// Status says what the turn does, on the bot's card while it runs.
+	// Status says what the turn does, for the host to show while it runs.
 	Status string
-	// Fresh runs the turn in a session of its own, not the bot's
+	// Fresh runs the turn in a session of its own, not the host's
 	// conversation, and keeps none.
 	Fresh bool
 	// Label names the turn in the log, as "wake" or "chat".
 	Label string
-	// Quiet is a turn nobody asked for: it posts to the chat only an answer
-	// marked urgent, and its errors only go to the log.
+	// Quiet is a turn nobody asked for: the host shows only an answer
+	// marked urgent, and logs its errors.
 	Quiet bool
-	// Mute is a quiet turn that posts nothing at all, urgent or not: its
-	// text only goes to the log.
+	// Mute is a quiet turn whose answers the host only logs, urgent or
+	// not.
 	Mute bool
 	// Steering, when set, takes messages into the turn while it runs.
 	Steering *Steering
@@ -155,25 +156,24 @@ func (u *Usage) Add(other Usage) {
 type Auth struct {
 	// SignedIn is whether a turn can run.
 	SignedIn bool
-	// Who says what it is signed in as, for the bot's status, such as
-	// "this Mac's sign-in" or an account's email; empty when signed out.
+	// Who says what it is signed in as, for the host to show, such as
+	// "a long-lived token" or an account's email; empty when signed out.
 	Who string
 	// SignIn, when signed out, is the one line telling the person how to
 	// sign the agent in.
 	SignIn string
 }
 
-// Capabilities are what a harness can do besides running turns. A bot
-// names those it needs, and the runtime refuses to
-// start it on a harness without them.
+// Capabilities are what a harness can do besides running turns. A host
+// names those it needs, and refuses to start on a harness without them.
 type Capabilities struct {
 	// Steering is taking messages into a running turn (Turn.Steering).
-	// Without it, Steering.Offer is always false and the runtime runs each
+	// Without it, Steering.Offer is always false and the host runs each
 	// message as a turn of its own.
 	Steering bool
 	// Connectors is bringing the person's own connectors, MCP servers the
 	// agent's account has (claude.ai's Gmail and Calendar, for Claude
-	// Code), besides the bot's tools.
+	// Code), besides the host's tools (Options.Connectors).
 	Connectors bool
 	// Agents is running the subagents Options.Agents defines.
 	Agents bool
@@ -200,31 +200,32 @@ func (c Capabilities) Missing(needs Capabilities) []string {
 	return missing
 }
 
-// Options are what the runtime gives a harness as it makes it.
+// Options are what the host gives a harness as it makes it.
 type Options struct {
-	// Home is a folder of the bot's the harness may keep its own state in,
-	// such as its login and conversations: the runtime keeps no tool call
-	// from writing it, except where Protected.MayWrite says.
-	Home string
+	// Home is a folder of the host's the harness may keep its own state
+	// in, such as its conversations: the host keeps every tool call from
+	// writing it, except where Protected.MayWrite says.
+	Home string `json:"home,omitempty"`
 	// WorkDir is the folder the agent works in.
-	WorkDir string
+	WorkDir string `json:"work_dir,omitempty"`
 	// Instructions are added to the agent's system prompt.
-	Instructions string
-	// BotTools is the runtime's MCP server: the bot's own tools, which
-	// every turn has.
-	BotTools MCPServer
+	Instructions string `json:"instructions,omitempty"`
+	// HostTools is the host's own MCP server: the tools the host gives
+	// the agent, which every turn has.
+	HostTools MCPServer `json:"host_tools"`
 	// Agents are subagents the agent may hand work to, where the harness
 	// has Capabilities.Agents.
-	Agents []Agent
-	// Env is added to the agent's environment, and so to its tool calls'
-	// and the gate's.
-	Env []string
-	// Command is the bot's own command as the person types it in a
-	// terminal, for the line telling them how to sign the agent in.
-	Command string
-	// Gate is the bot's gate, for a harness that asks it in process; one
-	// that reaches it from a hook of its own (HookFunc) asks it there.
-	Gate Gate
+	Agents []Agent `json:"agents,omitempty"`
+	// Env is added to the agent's environment, and so to its tool calls'.
+	Env []string `json:"env,omitempty"`
+	// Connectors asks for the person's own connectors
+	// (Capabilities.Connectors): a harness signs in as the person, where
+	// it can, rather than with a credential that may not bring them.
+	Connectors bool `json:"connectors,omitempty"`
+	// Gate is the host's gate, which the harness asks on every tool call
+	// before it runs, by whatever path of its own: with none, every call
+	// is refused. A harness behind a pipe reaches it over the pipe.
+	Gate Gate `json:"-"`
 }
 
 // MCPServer is an MCP server the agent starts over standard input and
@@ -268,10 +269,3 @@ type Protected struct {
 	// reads settings or skills from a folder of that name anywhere in it.
 	DenyNamed map[string][]string
 }
-
-// HookFunc serves the gate to a harness that reaches it from a process of
-// its own, started before each tool call (Claude Code's hook, say):
-// it reads the call from in in the harness's own format, asks decide, and
-// writes the decision to out in that format. The bot's program runs it
-// when the agent starts it as its gate.
-type HookFunc func(ctx context.Context, in io.Reader, out io.Writer, decide func(context.Context, ToolCall) (Decision, error)) error

@@ -10,10 +10,10 @@ import (
 
 // Naming is how Claude Code names its tools: its built-in tools by name
 // (Bash, Read, Write…), and an MCP server's as mcp__<server>__<action>.
-// BotServer is the name of the runtime's MCP server, whose tools are the
-// bot's own (harness.Bot); every other server's are connectors.
+// HostServer is the name of the host's MCP server, whose tools are the
+// host's own (harness.Host); every other server's are connectors.
 type Naming struct {
-	BotServer string
+	HostServer string
 }
 
 // kinds are Claude Code's built-in tools that are not shell calls, by kind.
@@ -51,8 +51,8 @@ func (n Naming) Call(name string, input json.RawMessage, cwd string) harness.Too
 	}
 	if server, action, ok := SplitTool(name); ok {
 		call.Kind, call.Server, call.Action = harness.Connector, server, action
-		if server == n.BotServer {
-			call.Kind = harness.Bot
+		if server == n.HostServer {
+			call.Kind = harness.Host
 		} else {
 			call.Title = Title(server)
 		}

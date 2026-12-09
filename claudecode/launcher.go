@@ -1,8 +1,8 @@
-// Package claude runs Claude Code for a bot, one process a turn, resuming
-// the bot's conversation with --continue. A turn speaks stream-json, so a
+// Package claudecode runs Claude Code as a harness for a host, one
+// process a turn, resuming the host's conversation with --continue. A turn speaks stream-json, so a
 // message arriving while it runs can be written into it (Steering).
 //
-// The person's claude.ai connectors load because the bot's own MCP server
+// The person's claude.ai connectors load because the host's MCP server
 // is added with --mcp-config and --strict-mcp-config is never passed.
 package claudecode
 
@@ -26,12 +26,12 @@ import (
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness"
 )
 
-// Launcher runs Claude Code turns for one bot.
+// Launcher runs Claude Code turns for one host.
 type Launcher struct {
 	// Program is the `claude` binary, by name or path.
 	Program string
 	// ConfigDir is CLAUDE_CONFIG_DIR: the Claude login, conversations and
-	// memory of the bot, signed in with the person's claude.ai account.
+	// memory, signed in with the person's claude.ai account.
 	ConfigDir string
 	// WorkDir is the folder Claude Code runs in; --continue resumes the
 	// latest conversation of this folder.
@@ -41,7 +41,7 @@ type Launcher struct {
 	// Settings are the Claude settings holding the gate hook, as JSON given
 	// on the command line, never a file a tool call could change.
 	Settings string
-	// MCPServer is the command line of the runtime's MCP server, and
+	// MCPServer is the command line of the host's MCP server, and
 	// MCPName its name, which Claude Code names its tools by.
 	MCPServer []string
 	MCPName   string
@@ -51,11 +51,11 @@ type Launcher struct {
 	// Env is added to Claude Code's environment, and so to its hooks' and
 	// MCP servers'.
 	Env []string
-	// Token, when set, reads the Mac's one Claude sign-in before each turn
+	// Token, when set, reads a long-lived Claude sign-in before each turn
 	// (claudetoken): "" when there is none. A turn given one runs with
 	// CLAUDE_CODE_OAUTH_TOKEN, ConfigDir still its configuration.
 	Token func() (string, error)
-	// PreferOwnLogin is set for a bot using claude.ai connectors, which
+	// PreferOwnLogin is set for a host using claude.ai connectors, which
 	// the token may not bring: it uses its own login when it has one, and
 	// the token only when it has none.
 	PreferOwnLogin bool
@@ -91,14 +91,14 @@ const waitForConnectors = "MCP_CONNECTION_NONBLOCKING=false"
 // turns pass --continue.
 const startedFile = ".conversation-started"
 
-// Started says whether the bot's conversation was started, so its next
+// Started says whether the host's conversation was started, so its next
 // turn continues it.
 func (l Launcher) Started() bool {
 	_, err := os.Stat(filepath.Join(l.WorkDir, startedFile))
 	return err == nil
 }
 
-// Forget leaves the bot's conversation: its next turn starts a new one.
+// Forget leaves the host's conversation: its next turn starts a new one.
 func (l Launcher) Forget() error {
 	err := os.Remove(filepath.Join(l.WorkDir, startedFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -110,10 +110,10 @@ func (l Launcher) Forget() error {
 // Args returns the command line of a turn, after the program.
 func (l Launcher) Args(turn harness.Turn) ([]string, error) {
 	if l.MCPName == "" {
-		return nil, errors.New("the runtime's MCP server has no name")
+		return nil, errors.New("the host's MCP server has no name")
 	}
-	// alwaysLoad: the runtime's tools, the bot's basics (send with a file,
-	// ask_question, progress…), are always in the prompt, never deferred
+	// alwaysLoad: the host's tools (such as sending a file or asking a
+	// question) are always in the prompt, never deferred
 	// behind Claude Code's tool search, where Claude sees their names alone
 	// and not what they take (send's file among them).
 	server := map[string]any{"command": l.MCPServer[0], "args": l.MCPServer[1:], "alwaysLoad": true}
@@ -371,8 +371,8 @@ func (l Launcher) Account() string {
 // tokenEnv is Claude Code's variable for a long-lived sign-in token.
 const tokenEnv = "CLAUDE_CODE_OAUTH_TOKEN"
 
-// token is the Mac's sign-in token when this turn is to use it: there is
-// one, and the bot doesn't prefer a login of its own that it has.
+// token is the sign-in token when this turn is to use it: there is one,
+// and the host doesn't prefer a login of the configuration's that it has.
 func (l Launcher) token() string {
 	if l.Token == nil || (l.PreferOwnLogin && l.Account() != "") {
 		return ""
@@ -385,14 +385,14 @@ func (l Launcher) token() string {
 	return token
 }
 
-// SignedIn reports whether a turn has a sign-in: the Mac's token, or the
-// bot's own login.
+// SignedIn reports whether a turn has a sign-in: the token, or the
+// configuration's login.
 func (l Launcher) SignedIn() bool {
 	return l.SignIn() != ""
 }
 
-// SignIn is the sign-in a turn uses now: SignInToken, the Mac's one;
-// SignInLogin, the bot's own; or "", none.
+// SignIn is the sign-in a turn uses now: SignInToken, the token;
+// SignInLogin, the configuration's login; or "", none.
 func (l Launcher) SignIn() string {
 	if l.token() != "" {
 		return SignInToken
@@ -409,7 +409,7 @@ const (
 	SignInLogin = "login"
 )
 
-// Login runs Claude Code interactively in the bot's configuration, for the
+// Login runs Claude Code interactively in its configuration, for the
 // person to sign in with /login.
 func (l Launcher) Login(ctx context.Context) error {
 	command := exec.CommandContext(ctx, l.Program)

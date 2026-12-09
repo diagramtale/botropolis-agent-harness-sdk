@@ -23,14 +23,18 @@ type hookInput struct {
 	Cwd   string          `json:"cwd"`
 }
 
-// Hook is the gate as Claude Code's PreToolUse hook reaches it
-// (harness.HookFunc): it reads Claude Code's input, asks decide on the
-// call as naming reads it, and prints the decision: nothing to let it run
-// as it is, the command to run instead as its updatedInput, or a deny
-// with the reason. A call it cannot read is denied; an error from decide
-// is returned, and the bot's program then blocks the call (exit status 2).
-func Hook(naming Naming) harness.HookFunc {
-	return func(ctx context.Context, in io.Reader, out io.Writer, decide func(context.Context, harness.ToolCall) (harness.Decision, error)) error {
+// Decide asks the gate on a call: an error is a gate that could not be
+// reached.
+type Decide func(context.Context, harness.ToolCall) (harness.Decision, error)
+
+// Hook is the gate as Claude Code's PreToolUse hook reaches it, on the
+// harness's side of its socket (RunHook): it reads Claude Code's input,
+// asks decide on the call as naming reads it, and prints the decision:
+// nothing to let it run as it is, the command to run instead as its
+// updatedInput, or a deny with the reason. A call it cannot read is
+// denied; an error from decide is returned, and the call is then blocked.
+func Hook(naming Naming) func(ctx context.Context, in io.Reader, out io.Writer, decide Decide) error {
+	return func(ctx context.Context, in io.Reader, out io.Writer, decide Decide) error {
 		var input hookInput
 		data, err := io.ReadAll(in)
 		if err == nil {
