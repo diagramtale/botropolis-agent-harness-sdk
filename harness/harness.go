@@ -213,6 +213,10 @@ type Options struct {
 	// HostTools is the host's own MCP server: the tools the host gives
 	// the agent, which every turn has.
 	HostTools MCPServer `json:"host_tools"`
+	// Servers are the host's other MCP servers, such as a local server of
+	// the person's own account elsewhere: every turn has them, and their
+	// tools are Connectors.
+	Servers []MCPServer `json:"servers,omitempty"`
 	// Agents are subagents the agent may hand work to, where the harness
 	// has Capabilities.Agents.
 	Agents []Agent `json:"agents,omitempty"`
@@ -255,6 +259,9 @@ type Agent struct {
 type Protected struct {
 	// NoRead are files and folders no tool call may read: its secrets.
 	NoRead []string
+	// NoExec are programs no shell command may run: the agent itself and
+	// the harness's own, which would run a turn no gate stands before.
+	NoExec []string `json:",omitempty"`
 	// NoWrite are files and folders no tool call may change, and MayWrite
 	// folders inside them it may, such as the agent's memory.
 	NoWrite  []string

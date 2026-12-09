@@ -45,6 +45,9 @@ type Launcher struct {
 	// MCPName its name, which Claude Code names its tools by.
 	MCPServer []string
 	MCPName   string
+	// Servers are the host's other MCP servers, added beside it: their
+	// tools are connectors.
+	Servers []harness.MCPServer
 	// Agents are the subagents Claude may hand work to, as Claude Code's
 	// --agents JSON, such as a drafter on a stronger model; none when empty.
 	Agents string
@@ -116,8 +119,14 @@ func (l Launcher) Args(turn harness.Turn) ([]string, error) {
 	// question) are always in the prompt, never deferred
 	// behind Claude Code's tool search, where Claude sees their names alone
 	// and not what they take (send's file among them).
-	server := map[string]any{"command": l.MCPServer[0], "args": l.MCPServer[1:], "alwaysLoad": true}
-	config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{l.MCPName: server}})
+	servers := map[string]any{l.MCPName: map[string]any{"command": l.MCPServer[0], "args": l.MCPServer[1:], "alwaysLoad": true}}
+	for _, other := range l.Servers {
+		if other.Name == "" || len(other.Command) == 0 || other.Name == l.MCPName || servers[other.Name] != nil {
+			return nil, fmt.Errorf("the host's MCP server %q has no command, or the name of another", other.Name)
+		}
+		servers[other.Name] = map[string]any{"command": other.Command[0], "args": other.Command[1:]}
+	}
+	config, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
 		return nil, err
 	}

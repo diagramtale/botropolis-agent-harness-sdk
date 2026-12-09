@@ -2,6 +2,10 @@ package claudecode
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -63,6 +67,9 @@ func (n Naming) Call(name string, input json.RawMessage, cwd string) harness.Too
 		if name == "Glob" {
 			call.Pattern, _ = fields["pattern"].(string)
 		}
+		if kind == harness.Write || kind == harness.Edit {
+			call.Content = contentAfter(name, kind, call.Paths, cwd, fields)
+		}
 		return call
 	}
 	if command, ok := fields["command"].(string); ok {
@@ -71,6 +78,72 @@ func (n Naming) Call(name string, input json.RawMessage, cwd string) harness.Too
 	}
 	call.Kind = harness.Other
 	return call
+}
+
+// contentAfter is what the file a Write or Edit call names would hold
+// once it ran: Write's content, or the file as it is now with Edit's or
+// MultiEdit's replacements applied. It is nil for NotebookEdit, whose cell
+// edit leaves a whole notebook this does not work out, and for an input it
+// cannot read: one naming no single file, holding the fields of more than
+// one tool, or an edit of a file it cannot read.
+func contentAfter(name string, kind harness.Kind, paths []string, cwd string, fields map[string]any) *string {
+	if len(paths) != 1 || name == "NotebookEdit" {
+		return nil
+	}
+	_, content := fields["content"]
+	_, source := fields["new_source"]
+	_, many := fields["edits"]
+	_, one := fields["new_string"]
+	present := 0
+	for _, p := range []bool{content, source, many, one} {
+		if p {
+			present++
+		}
+	}
+	if present > 1 {
+		return nil
+	}
+	if kind == harness.Write {
+		text, ok := fields["content"].(string)
+		if !ok {
+			return nil
+		}
+		return &text
+	}
+	path := paths[0]
+	if !filepath.IsAbs(path) && cwd != "" {
+		path = filepath.Join(cwd, path)
+	}
+	current, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	after := string(current)
+	edits := []any{fields}
+	if many {
+		list, ok := fields["edits"].([]any)
+		if !ok {
+			return nil
+		}
+		edits = list
+	}
+	for _, e := range edits {
+		edit, ok := e.(map[string]any)
+		if !ok {
+			return nil
+		}
+		oldText, _ := edit["old_string"].(string)
+		newText, ok := edit["new_string"].(string)
+		if !ok {
+			return nil
+		}
+		if all, _ := edit["replace_all"].(bool); all {
+			after = strings.ReplaceAll(after, oldText, newText)
+		} else {
+			after = strings.Replace(after, oldText, newText, 1)
+		}
+	}
+	return &after
 }
 
 // Name is mcp__<server>__<action>.

@@ -2,6 +2,8 @@ package claudecode_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -61,4 +63,43 @@ func TestClaudeCodesNamesReadBack(t *testing.T) {
 	if name != "Bash" || string(input) != `{"command":"ls"}` {
 		t.Fatalf("Shell = %s %s", name, input)
 	}
+}
+
+// A write's or an edit's Content is what the file would hold once it ran;
+// nil when the input can't say.
+func TestClaudeCodesWritesSayWhatTheyLeave(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(file, []byte("a b a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	naming := claude.Naming{}
+	for _, c := range []struct {
+		tool, input string
+		want        *string
+	}{
+		{"Write", `{"file_path":"` + file + `","content":"new"}`, ptr("new")},
+		{"NotebookEdit", `{"notebook_path":"` + file + `","new_source":"cell"}`, nil},
+		{"Edit", `{"file_path":"` + file + `","old_string":"a","new_string":"c"}`, ptr("c b a")},
+		{"Edit", `{"file_path":"notes.md","old_string":"a","new_string":"c","replace_all":true}`, ptr("c b c")},
+		{"MultiEdit", `{"file_path":"` + file + `","edits":[{"old_string":"a","new_string":"c"},{"old_string":"b","new_string":"d"}]}`, ptr("c d a")},
+		{"Edit", `{"file_path":"` + filepath.Join(dir, "new.md") + `","old_string":"","new_string":"x"}`, ptr("x")},
+		{"Write", `{"file_path":"` + file + `","content":"x","new_string":"y"}`, nil},
+		{"MultiEdit", `{"file_path":"` + file + `","edits":"a"}`, nil},
+		{"Write", `{"file_path":"` + file + `"}`, nil},
+	} {
+		got := naming.Call(c.tool, json.RawMessage(c.input), dir).Content
+		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+			t.Errorf("%s %s: content %v, want %v", c.tool, c.input, deref(got), deref(c.want))
+		}
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
 }

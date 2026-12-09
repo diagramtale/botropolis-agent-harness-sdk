@@ -48,6 +48,13 @@ func program(mode string) int {
 	err := wire.Serve(context.Background(), os.Stdin, os.Stdout, func(_ context.Context, options harness.Options) (harness.Harness, error) {
 		fake := &harnesstest.Fake{Gate: options.Gate, Names: harnesstest.Naming{HostServer: options.HostTools.Name}, Answer: harnesstest.StandIn}
 		switch mode {
+		case "options":
+			// It says the options it was given, as its sign-in's Who, and
+			// guards what guarded names.
+			data, _ := json.Marshal(options)
+			fake.SignInLine = string(data)
+			fake.SignedOut = true
+			fake.Guarded = guarded
 		case "steer":
 			// It waits for one message steered in, and gives each answer
 			// as it comes.
@@ -286,5 +293,42 @@ func TestACancelBeforeItsRun(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the run was not cancelled")
+	}
+}
+
+// guarded is what the "options" harness protects: every field set.
+var guarded = harness.Protected{NoRead: []string{"/h/token"}, NoExec: []string{"/bin/agent", "/opt/agent/versions"},
+	NoWrite: []string{"/h"}, MayWrite: []string{"/h/memory"}, Names: []string{"agent"}, Unset: []string{"AGENT_TOKEN"},
+	DenyNamed: map[string][]string{"/w": {".agent"}}}
+
+// What the harness protects, its programs among it, reaches the host whole.
+func TestTheProtectedCrossThePipe(t *testing.T) {
+	c, err := start(t, "options", harness.Options{Home: "/h", WorkDir: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(c.Protected())
+	if want, _ := json.Marshal(guarded); string(got) != string(want) {
+		t.Fatalf("the host got %s, want %s", got, want)
+	}
+}
+
+// The options cross the pipe whole, the gate aside.
+func TestTheOptionsCrossThePipe(t *testing.T) {
+	options := harness.Options{Home: "/h", WorkDir: "/w", Instructions: "be brief", Env: []string{"A=1"}, Connectors: true,
+		HostTools: harness.MCPServer{Name: "host", Command: []string{"/bin/host", "mcp"}},
+		Servers:   []harness.MCPServer{{Name: "slack", Command: []string{"/bin/host", "slack-mcp"}}},
+		Agents:    []harness.Agent{{Name: "drafter", Prompt: "Write.", Tools: []string{"read"}}}}
+	c, err := start(t, "options", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got harness.Options
+	if err := json.Unmarshal([]byte(c.Auth().SignIn), &got); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := json.Marshal(options)
+	if back, _ := json.Marshal(got); string(back) != string(want) {
+		t.Fatalf("the harness got %s, want %s", back, want)
 	}
 }

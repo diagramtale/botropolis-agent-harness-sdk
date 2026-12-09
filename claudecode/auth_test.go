@@ -100,3 +100,39 @@ func TestNoHarnessWithoutAGate(t *testing.T) {
 		}
 	}
 }
+
+// No shell command may run Claude Code, wherever it is installed, nor the
+// hook's program: each by its path, its real path, and Claude Code's
+// folder of versions.
+func TestTheHarnessProgramsAreNotRun(t *testing.T) {
+	dir := t.TempDir()
+	versions := filepath.Join(dir, "share", "claude", "versions")
+	if err := os.MkdirAll(versions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(versions, "2.1.0")
+	if err := os.WriteFile(real, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "claude")
+	if err := os.Symlink(real, program); err != nil {
+		t.Fatal(err)
+	}
+	hook := filepath.Join(dir, "claude-harness")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, harness.Options{}, claude.Config{Program: program, Hook: []string{hook, "hook"}})
+	noExec := h.Protected().NoExec
+	for _, want := range []string{program, versions, hook} {
+		found := false
+		for _, p := range noExec {
+			resolved, _ := filepath.EvalSymlinks(p)
+			wantResolved, _ := filepath.EvalSymlinks(want)
+			found = found || p == want || resolved == wantResolved
+		}
+		if !found {
+			t.Errorf("%s may be run: NoExec = %v", want, noExec)
+		}
+	}
+}
