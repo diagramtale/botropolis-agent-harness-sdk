@@ -15,6 +15,14 @@ func claudeBins() []string {
 	return []string{filepath.Join(user, ".local", "bin", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"}
 }
 
+// claudeInstalls are everything Claude Code's installers put in place:
+// the commands of claudeBins, and the folders of versions they link to.
+// A shell command may run none of them, installed yet or not.
+func claudeInstalls() []string {
+	user, _ := os.UserHomeDir()
+	return append(claudeBins(), filepath.Join(user, ".claude", "local"), filepath.Join(user, ".local", "share", "claude"))
+}
+
 // findProgram is the `claude` program named: a path as it is, a name
 // looked up on the PATH and then where the installers put it. found is
 // false when it is not there, and the name is returned as it was.

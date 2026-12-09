@@ -169,6 +169,14 @@ func (h *Harness) StartSignIn(ctx context.Context) (harness.SignInStart, error) 
 		return harness.SignInStart{}, ctx.Err()
 	}
 	s.mu.Lock()
+	select {
+	case <-a.ended:
+		// It ended as soon as it printed the address: forget has run
+		// already, so it is not held.
+		s.mu.Unlock()
+		return harness.SignInStart{}, fmt.Errorf("claude auth login ended before its code came: %s", a.complaint(""))
+	default:
+	}
 	a.expiry = time.AfterFunc(signInLifetime, func() {
 		if s.take(a) {
 			a.kill()

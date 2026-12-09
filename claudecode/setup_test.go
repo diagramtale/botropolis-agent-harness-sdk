@@ -2,11 +2,14 @@ package claudecode_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -26,14 +29,14 @@ case "$1 $2" in
 	printf "Paste code here if prompted > "
 	read code
 	if [ "$code" = "good#state" ]; then
-		touch "$CLAUDE_CONFIG_DIR/signed"
+		echo '{"oauthAccount":{"emailAddress":"owner@example.com"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
 		echo "Login successful."
 		exit 0
 	fi
 	echo "OAuth error: invalid_grant for $code"
 	exit 1 ;;
 "auth status")
-	if [ -f "$CLAUDE_CONFIG_DIR/signed" ]; then echo '{"loggedIn":true,"email":"owner@example.com"}'
+	if [ -f "$CLAUDE_CONFIG_DIR/.claude.json" ]; then echo '{"loggedIn":true,"email":"owner@example.com"}'
 	else echo '{"loggedIn":false}'; exit 1; fi ;;
 "mcp list")
 	echo "Checking MCP server health..."
@@ -174,6 +177,87 @@ func TestSignIn(t *testing.T) {
 	auth, err := h.FinishSignIn(ctx, goodCode)
 	if err != nil || !auth.SignedIn || auth.Who != "owner@example.com (claude.ai login)" {
 		t.Fatalf("FinishSignIn = %+v, %v", auth, err)
+	}
+	if got := h.Auth(); !got.SignedIn || got.Who != "owner@example.com (claude.ai login)" {
+		t.Fatalf("Auth after signing in = %+v", got)
+	}
+}
+
+// A sign-in whose process ends right after its address is not held: its
+// start fails, and no code is taken for it.
+func TestSignInEndingAtOnce(t *testing.T) {
+	home := noClaude(t)
+	bin := filepath.Join(home, ".local", "bin", "claude")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	quitter := "#!/bin/sh\necho 'visit: https://claude.com/cai/oauth/authorize?x=1'\necho 'no browser here' >&2\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(quitter), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, harness.Options{}, claude.Config{})
+	ctx := context.Background()
+	for range 20 {
+		if _, err := h.StartSignIn(ctx); err == nil {
+			// It printed the address before it ended: the code is then
+			// refused as no sign-in waiting, never as a refused code.
+			if _, err := h.FinishSignIn(ctx, goodCode); err == nil || strings.Contains(err.Error(), "was refused") {
+				t.Fatalf("a code for a sign-in that ended: %v", err)
+			}
+		}
+	}
+}
+
+// The programs Claude Code's installer puts in place are protected from
+// shell commands before they are installed, as the host reads Protected
+// once, before the bot installs it.
+func TestProtectedBeforeInstall(t *testing.T) {
+	home := noClaude(t)
+	h := newHarness(t, harness.Options{}, claude.Config{})
+	noExec := h.Protected().NoExec
+	for _, want := range []string{
+		filepath.Join(home, ".local", "bin", "claude"),
+		filepath.Join(home, ".local", "share", "claude"),
+		"/usr/local/bin/claude",
+	} {
+		if !slices.Contains(noExec, want) {
+			t.Errorf("NoExec misses %s: %q", want, noExec)
+		}
+	}
+}
+
+// Two Installs at once run the installer once.
+func TestInstallTwiceAtOnce(t *testing.T) {
+	noClaude(t)
+	var fetched atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched.Add(1)
+		script := "sleep 0.3\nmkdir -p \"$HOME/.local/bin\"\ncat > \"$HOME/.local/bin/claude\" <<'STANDIN'\n" + standIn + "STANDIN\nchmod +x \"$HOME/.local/bin/claude\"\n"
+		w.Write([]byte(script))
+	}))
+	defer server.Close()
+	h := newHarness(t, harness.Options{}, claude.Config{InstallScript: server.URL + "/install.sh"})
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var got harness.Install
+			got, errs[i] = h.Install(context.Background())
+			if errs[i] == nil && !got.Installed {
+				errs[i] = errors.New("not installed")
+			}
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fetched.Load() != 1 {
+		t.Fatalf("the installer ran %d times", fetched.Load())
 	}
 }
 

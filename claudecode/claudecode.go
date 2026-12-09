@@ -201,26 +201,21 @@ func (h *Harness) Probe(ctx context.Context, call harness.ToolCall) (harness.Dec
 	return readDecision(out)
 }
 
-// claudeInstalls are where Claude Code's installers put `claude`, besides
-// the PATH's: a shell command may run none of them.
-func claudeInstalls() []string {
-	user, _ := os.UserHomeDir()
-	return []string{
-		filepath.Join(user, ".local", "bin", "claude"), filepath.Join(user, ".claude", "local"),
-		"/opt/homebrew/bin/claude", "/usr/local/bin/claude", filepath.Join(user, ".local", "share", "claude"),
-	}
-}
-
-// programs are the programs of this harness that exist: Claude Code as
-// Config.Program names it, wherever it is installed, and the hook's
-// program; each also by its real path, and Claude Code's by the folder
-// of versions its installer keeps beside the one linked.
+// programs are the programs of this harness: wherever Claude Code's
+// installers put it, whether it is there yet or not, as Install may put
+// it there while the harness runs and the host reads Protected once;
+// and those that exist: Claude Code as Config.Program names it, and the
+// hook's program, each also by its real path, and Claude Code's by the
+// folder of versions its installer keeps beside the one linked.
 func (h *Harness) programs() []string {
 	var programs []string
 	add := func(path string) {
 		if path != "" && !slices.Contains(programs, path) {
 			programs = append(programs, path)
 		}
+	}
+	for _, install := range claudeInstalls() {
+		add(install)
 	}
 	candidates := append([]string{h.Program}, claudeInstalls()...)
 	if len(h.hook) > 0 {
