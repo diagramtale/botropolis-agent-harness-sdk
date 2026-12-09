@@ -221,6 +221,11 @@ func (h *Harness) FinishSignIn(ctx context.Context, code string) (harness.Auth, 
 		return harness.Auth{}, ctx.Err()
 	}
 	if a.command.ProcessState == nil || !a.command.ProcessState.Success() {
+		if !a.asked() {
+			// It ended before it asked for the code: the code never
+			// reached it, whenever it ended.
+			return harness.Auth{}, fmt.Errorf("the sign-in ended before its code came: %s", a.complaint(code))
+		}
 		return harness.Auth{}, fmt.Errorf("the code was refused: %s", a.complaint(code))
 	}
 	status, ok := h.authStatus(ctx)
@@ -300,6 +305,13 @@ func (a *attempt) kill() {
 	default:
 	}
 	_ = killGroup(a.command)
+}
+
+// asked is whether the process asked for the code.
+func (a *attempt) asked() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return strings.Contains(string(a.output), signInPrompt)
 }
 
 // read keeps the output, and sends the address once it has come whole,

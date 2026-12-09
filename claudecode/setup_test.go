@@ -183,8 +183,9 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
-// A sign-in whose process ends right after its address is not held: its
-// start fails, and no code is taken for it.
+// A sign-in whose process ends right after its address, never asking for
+// the code, takes no code: its start fails, or its code is reported as
+// never having reached it, never as refused.
 func TestSignInEndingAtOnce(t *testing.T) {
 	home := noClaude(t)
 	bin := filepath.Join(home, ".local", "bin", "claude")
@@ -199,8 +200,7 @@ func TestSignInEndingAtOnce(t *testing.T) {
 	ctx := context.Background()
 	for range 20 {
 		if _, err := h.StartSignIn(ctx); err == nil {
-			// It printed the address before it ended: the code is then
-			// refused as no sign-in waiting, never as a refused code.
+			// It was held before it ended.
 			if _, err := h.FinishSignIn(ctx, goodCode); err == nil || strings.Contains(err.Error(), "was refused") {
 				t.Fatalf("a code for a sign-in that ended: %v", err)
 			}
