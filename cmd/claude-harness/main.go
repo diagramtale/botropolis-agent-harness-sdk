@@ -152,8 +152,12 @@ func flags(name string, args []string, stderr io.Writer, more func(*flag.FlagSet
 func (p profile) configDir() string { return filepath.Join(p.dir, "claude") }
 
 // keychain is where the profile's token is kept.
-func (p profile) keychain() claudetoken.Keychain {
-	return claudetoken.Keychain{Account: p.name}
+func (p profile) keychain() claudetoken.Keychain { return keychainOf(p.name) }
+
+// keychainOf is the Keychain item of a profile, the login Keychain's;
+// a test gives a stand-in security program.
+var keychainOf = func(profile string) claudetoken.Keychain {
+	return claudetoken.Keychain{Account: profile}
 }
 
 // loginCommand is the command signing the profile in.

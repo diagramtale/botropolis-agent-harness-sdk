@@ -21,7 +21,7 @@ type Factory func(ctx context.Context, options harness.Options) (harness.Harness
 // io.Closer. A tool call put to the gate once the host has gone is
 // refused.
 func Serve(ctx context.Context, in io.Reader, out io.Writer, factory Factory) error {
-	s := &server{factory: factory, running: map[string]*running{}}
+	s := &server{factory: factory, running: map[string]*running{}, cancelled: map[string]bool{}}
 	s.conn = newConn(out, handler{request: s.handle, notify: s.notified})
 	read := make(chan struct{})
 	go func() {
@@ -58,6 +58,9 @@ type server struct {
 	mu      sync.Mutex
 	harness harness.Harness
 	running map[string]*running
+	// cancelled are turns a cancel came for before their run was in
+	// hand: the run, once it is, starts cancelled.
+	cancelled map[string]bool
 }
 
 // running is a turn in hand: its cancel, and its steering when it
@@ -88,6 +91,11 @@ func (s *server) notified(method string, params json.RawMessage) {
 	}
 	s.mu.Lock()
 	turn := s.running[ref.Turn]
+	if turn == nil {
+		// Its run may not be in hand yet: requests are handled apart
+		// from the notifications read before them.
+		s.cancelled[ref.Turn] = true
+	}
 	s.mu.Unlock()
 	if turn != nil {
 		turn.cancel()
@@ -201,6 +209,10 @@ func (s *server) run(ctx context.Context, h harness.Harness, params json.RawMess
 		return nil, fmt.Errorf("run: a turn %s is already running", p.ID)
 	}
 	s.running[p.ID] = in
+	if s.cancelled[p.ID] {
+		delete(s.cancelled, p.ID)
+		cancel()
+	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()

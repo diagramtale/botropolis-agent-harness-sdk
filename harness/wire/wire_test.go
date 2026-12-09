@@ -253,3 +253,38 @@ func TestAProtocolMismatchIsRefused(t *testing.T) {
 		t.Fatalf("harness side: %s", line)
 	}
 }
+
+// A cancel that comes before its run is in hand still ends the run.
+func TestACancelBeforeItsRun(t *testing.T) {
+	hostOut, serverIn := io.Pipe()
+	serverOut, hostIn := io.Pipe()
+	go func() {
+		_ = wire.Serve(context.Background(), hostOut, hostIn, func(context.Context, harness.Options) (harness.Harness, error) {
+			return &harnesstest.Fake{Answer: func(ctx context.Context, _ harness.Turn, _ *harnesstest.Agent) (harness.Result, error) {
+				<-ctx.Done()
+				return harness.Result{Text: "cancelled"}, nil
+			}}, nil
+		})
+	}()
+	defer serverIn.Close()
+	replies := bufio.NewReader(serverOut)
+	fmt.Fprintln(serverIn, `{"jsonrpc":"2.0","id":1,"method":"init","params":{"protocol":1,"options":{}}}`)
+	if _, err := replies.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(serverIn, `{"jsonrpc":"2.0","method":"cancel","params":{"turn":"t1"}}`)
+	fmt.Fprintln(serverIn, `{"jsonrpc":"2.0","id":2,"method":"run","params":{"id":"t1","prompt":"wait"}}`)
+	line := make(chan string)
+	go func() {
+		l, _ := replies.ReadString('\n')
+		line <- l
+	}()
+	select {
+	case l := <-line:
+		if !strings.Contains(l, "cancelled") {
+			t.Fatalf("run answered %s", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run was not cancelled")
+	}
+}

@@ -163,8 +163,8 @@ func RunHook(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	if len(printed) == 0 {
 		// An allowed call prints nothing: but so does a harness that
-		// closed without answering, so the server always answers (see
-		// writeDecision), and nothing at all is a failure.
+		// closed without answering, so listenGate answers an allowed call
+		// with allowMark, and nothing at all is a failure.
 		return errors.New("the gate gave no answer")
 	}
 	if string(printed) == allowMark {

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/diagramtale/botropolis-agent-harness-sdk/claudecode"
+	"github.com/diagramtale/botropolis-agent-harness-sdk/claudecode/claudetoken"
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness"
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness/harnesstest"
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness/wire"
@@ -228,5 +229,63 @@ func TestCommands(t *testing.T) {
 	t.Setenv(claudecode.GateSocketEnv, "")
 	if code, _, errs := runMain(t, "hook"); code != 2 || !strings.Contains(errs, "only under claude-harness") {
 		t.Fatalf("hook outside serve: %d %q", code, errs)
+	}
+}
+
+// login signs a profile in: with Claude's own /login into the profile's
+// configuration, or, with --token, a pasted token kept in the Keychain
+// item of the profile.
+func TestLogin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(HomeEnv, home)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	bin := t.TempDir()
+	// A claude whose interactive session signs in, and whose setup-token
+	// prints a token.
+	claude := filepath.Join(bin, "claude")
+	script := `#!/bin/sh
+if [ "$1" = setup-token ]; then echo "your token: sk-ant-oat01-Test_token-1"; exit 0; fi
+printf '%s' '{"oauthAccount":{"emailAddress":"owner@example.com"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+`
+	if err := os.WriteFile(claude, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runMain(t, "login", "--profile", "ke", "--claude", claude)
+	if code != 0 || !strings.Contains(out, "Profile ke is signed in as owner@example.com") {
+		t.Fatalf("login: %d %q %q", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(home, "ke", "claude", ".claude.json")); err != nil {
+		t.Fatalf("the login is not in the profile's configuration: %v", err)
+	}
+
+	// A stand-in security that keeps what it is told on stdin.
+	kept := filepath.Join(bin, "kept")
+	security := filepath.Join(bin, "security")
+	if err := os.WriteFile(security, []byte("#!/bin/sh\ncat > "+kept+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := keychainOf
+	keychainOf = func(profile string) claudetoken.Keychain {
+		k := old(profile)
+		k.Security = security
+		return k
+	}
+	t.Cleanup(func() { keychainOf = old })
+	var stdout, stderr bytes.Buffer
+	code = run([]string{"login", "--profile", "work", "--token", "--claude", claude}, strings.NewReader("sk-ant-oat01-Test_token-1\n"), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "Claude is signed in.") {
+		t.Fatalf("login --token: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	data, err := os.ReadFile(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `-s "com.diagramtale.claude-harness.token" -a "work" -w "sk-ant-oat01-Test_token-1"`; !strings.Contains(string(data), want) {
+		t.Fatalf("kept %q, want %q", data, want)
+	}
+	stdout.Reset()
+	code = run([]string{"login", "--profile", "work", "--token", "--claude", claude}, strings.NewReader("not-a-token\n"), &stdout, &stderr)
+	if code == 0 {
+		t.Fatal("a bad token was kept")
 	}
 }
