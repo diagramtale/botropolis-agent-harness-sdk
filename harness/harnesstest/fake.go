@@ -29,13 +29,26 @@ type Fake struct {
 	Lacks harness.Capabilities
 	// Guarded are its Protected.
 	Guarded harness.Protected
+	// Its Setup: its agent is installed unless NotInstalled, and Install
+	// installs it, or fails with InstallErr. FinishSignIn takes
+	// SignInCode, and signs the fake in; any other code is refused.
+	// ConnectorNames are its Connectors.
+	NotInstalled   bool
+	InstallErr     error
+	SignInCode     string
+	ConnectorNames []string
 
-	mu      sync.Mutex
-	turns   []harness.Turn
-	started bool
+	mu       sync.Mutex
+	turns    []harness.Turn
+	started  bool
+	installs int
+	signIn   bool
 }
 
-var _ harness.Harness = (*Fake)(nil)
+var (
+	_ harness.Harness = (*Fake)(nil)
+	_ harness.Setup   = (*Fake)(nil)
+)
 
 // Agent is a fake turn's agent, making tool calls through the gate.
 type Agent struct {
@@ -171,6 +184,8 @@ func (f *Fake) Forget() error {
 
 // Auth is signed in unless SignedOut.
 func (f *Fake) Auth() harness.Auth {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.SignedOut {
 		return harness.Auth{SignIn: f.SignInLine}
 	}
@@ -179,7 +194,77 @@ func (f *Fake) Auth() harness.Auth {
 
 // Capabilities are all but Lacks.
 func (f *Fake) Capabilities() harness.Capabilities {
-	return harness.Capabilities{Steering: !f.Lacks.Steering, Connectors: !f.Lacks.Connectors, Agents: !f.Lacks.Agents, Effort: !f.Lacks.Effort}
+	return harness.Capabilities{Steering: !f.Lacks.Steering, Connectors: !f.Lacks.Connectors, Agents: !f.Lacks.Agents, Effort: !f.Lacks.Effort, Setup: !f.Lacks.Setup}
+}
+
+// FakeProgram is the program its Installed names.
+const FakeProgram = "Fake agent 1.0"
+
+// Installed is installed unless NotInstalled.
+func (f *Fake) Installed(context.Context) harness.Install {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.NotInstalled {
+		return harness.Install{}
+	}
+	return harness.Install{Installed: true, Program: FakeProgram}
+}
+
+// Install installs it, unless InstallErr.
+func (f *Fake) Install(ctx context.Context) (harness.Install, error) {
+	f.mu.Lock()
+	f.installs++
+	if f.InstallErr == nil {
+		f.NotInstalled = false
+	}
+	err := f.InstallErr
+	f.mu.Unlock()
+	if err != nil {
+		return harness.Install{}, err
+	}
+	return f.Installed(ctx), nil
+}
+
+// Installs is how many times Install was called.
+func (f *Fake) Installs() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.installs
+}
+
+// FakeSignInURL is the page its sign-in opens.
+const FakeSignInURL = "https://example.com/sign-in"
+
+// StartSignIn starts a sign-in taking a code.
+func (f *Fake) StartSignIn(context.Context) (harness.SignInStart, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.signIn = true
+	return harness.SignInStart{URL: FakeSignInURL, NeedsCode: true}, nil
+}
+
+// FinishSignIn signs it in when code is SignInCode, ending the sign-in
+// either way.
+func (f *Fake) FinishSignIn(_ context.Context, code string) (harness.Auth, error) {
+	f.mu.Lock()
+	started := f.signIn
+	f.signIn = false
+	if started && code == f.SignInCode {
+		f.SignedOut = false
+	}
+	f.mu.Unlock()
+	switch {
+	case !started:
+		return harness.Auth{}, errors.New("no sign-in is waiting for a code")
+	case code != f.SignInCode:
+		return harness.Auth{}, errors.New("the code was refused")
+	}
+	return f.Auth(), nil
+}
+
+// Connectors are ConnectorNames.
+func (f *Fake) Connectors(context.Context) ([]string, error) {
+	return append([]string(nil), f.ConnectorNames...), nil
 }
 
 // Naming is Names, or Naming{HostServer: "host"}.

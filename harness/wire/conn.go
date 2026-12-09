@@ -16,6 +16,10 @@
 //   - started, forget, auth, capabilities, protected and probe, as the
 //     contract's methods of those names;
 //   - naming.call, naming.name and naming.shell, as harness.Naming's.
+//   - setup.installed, setup.install, setup.sign_in,
+//     setup.finish_sign_in and setup.connectors, as harness.Setup's, of a
+//     harness whose capabilities say it has Setup; another answers them
+//     with an error.
 //
 // The harness calls decide, the host's gate on a tool call, and sends
 // answer notifications, each answer of a running turn as it comes. A call

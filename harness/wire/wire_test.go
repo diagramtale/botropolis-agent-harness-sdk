@@ -72,6 +72,14 @@ func program(mode string) int {
 				turn.OnAnswer(second)
 				return harness.Result{Text: "second", Answers: []harness.Answer{first, second}}, nil
 			}
+		case "setup":
+			// Its agent is not installed and not signed in.
+			fake.NotInstalled, fake.SignedOut, fake.SignInLine = true, true, "sign in"
+			fake.SignInCode, fake.ConnectorNames = setupCode, []string{"Gmail"}
+		case "no-setup":
+			// A harness without Setup: only the contract's methods.
+			fake.Lacks.Setup = true
+			return struct{ harness.Harness }{fake}, nil
 		case "hang":
 			fake.Answer = func(ctx context.Context, turn harness.Turn, agent *harnesstest.Agent) (harness.Result, error) {
 				<-ctx.Done()
@@ -345,5 +353,80 @@ func TestTheOptionsCrossThePipe(t *testing.T) {
 	want, _ := json.Marshal(options)
 	if back, _ := json.Marshal(got); string(back) != string(want) {
 		t.Fatalf("the harness got %s, want %s", back, want)
+	}
+}
+
+// setupCode is the code the "setup" program's sign-in takes.
+const setupCode = "c0de#state"
+
+// Setup crosses the pipe: the host installs the agent, signs it in with
+// a code, and reads its connectors.
+func TestSetupCrossesThePipe(t *testing.T) {
+	c, err := start(t, "setup", harness.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, ok := harness.SetupOf(c)
+	if !ok {
+		t.Fatal("the host can't tell the harness has Setup")
+	}
+	ctx := context.Background()
+	if got := setup.Installed(ctx); got.Installed {
+		t.Fatalf("Installed = %+v before Install", got)
+	}
+	got, err := setup.Install(ctx)
+	if err != nil || !got.Installed || got.Program != harnesstest.FakeProgram {
+		t.Fatalf("Install = %+v, %v", got, err)
+	}
+	if got := setup.Installed(ctx); !got.Installed {
+		t.Fatalf("Installed = %+v after Install", got)
+	}
+	if _, err := setup.FinishSignIn(ctx, setupCode); err == nil {
+		t.Fatal("a code was taken with no sign-in started")
+	}
+	start, err := setup.StartSignIn(ctx)
+	if err != nil || start.URL != harnesstest.FakeSignInURL || !start.NeedsCode {
+		t.Fatalf("StartSignIn = %+v, %v", start, err)
+	}
+	if _, err := setup.FinishSignIn(ctx, "wrong"); err == nil {
+		t.Fatal("a wrong code was taken")
+	}
+	if c.Auth().SignedIn {
+		t.Fatal("signed in by a wrong code")
+	}
+	if _, err := setup.StartSignIn(ctx); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := setup.FinishSignIn(ctx, setupCode)
+	if err != nil || !auth.SignedIn {
+		t.Fatalf("FinishSignIn = %+v, %v", auth, err)
+	}
+	if !c.Auth().SignedIn {
+		t.Fatal("Auth says signed out after the sign-in")
+	}
+	connectors, err := setup.Connectors(ctx)
+	if err != nil || len(connectors) != 1 || connectors[0] != "Gmail" {
+		t.Fatalf("Connectors = %v, %v", connectors, err)
+	}
+}
+
+// A harness without Setup still works over the pipe, and the host can
+// tell it lacks Setup; asked anyway, it answers with an error.
+func TestAHarnessWithoutSetup(t *testing.T) {
+	c, err := start(t, "no-setup", harness.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := harness.SetupOf(c); ok {
+		t.Fatal("SetupOf took a harness without Setup")
+	}
+	if missing := c.Capabilities().Missing(harness.Capabilities{Setup: true}); len(missing) != 1 || missing[0] != "setup" {
+		t.Fatalf("Missing = %v", missing)
+	}
+	if _, err := c.Install(context.Background()); err == nil {
+		t.Fatal("Install answered by a harness without Setup")
+	}
+	if result, err := c.Run(context.Background(), harness.Turn{Prompt: "hi"}); err != nil || result.Text != "you said hi" {
+		t.Fatalf("Run = %+v, %v", result, err)
 	}
 }

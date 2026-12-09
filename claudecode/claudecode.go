@@ -31,6 +31,9 @@ type Config struct {
 	// SignIn is the line telling the person how to sign Claude in, when it
 	// is not; "Claude isn't signed in." when empty.
 	SignIn string
+	// InstallScript is the address of the installer Install runs;
+	// Anthropic's (InstallScript) when empty.
+	InstallScript string
 	// The turn timeouts (Launcher); the defaults when zero.
 	AfterResult, TurnLimit, KillAfter time.Duration
 }
@@ -43,7 +46,12 @@ type Harness struct {
 	hook   []string
 	signIn string
 	gate   *gateServer
+	// installer installs Claude Code, and signing signs it in (Setup).
+	installer installer
+	signing   signIn
 }
+
+var _ harness.Setup = (*Harness)(nil)
 
 var _ harness.Harness = (*Harness)(nil)
 
@@ -97,9 +105,10 @@ func New(options harness.Options, config Config) (*Harness, error) {
 			TurnLimit:      config.TurnLimit,
 			KillAfter:      config.KillAfter,
 		},
-		hook:   config.Hook,
-		signIn: signIn,
-		gate:   gate,
+		hook:      config.Hook,
+		signIn:    signIn,
+		gate:      gate,
+		installer: installer{script: config.InstallScript},
 	}, nil
 }
 
@@ -142,9 +151,10 @@ func (h *Harness) Auth() harness.Auth {
 }
 
 // Capabilities: Claude Code steers, brings the person's claude.ai
-// connectors, runs subagents and takes an effort.
+// connectors, runs subagents, takes an effort, and is installed and
+// signed in without a terminal.
 func (*Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{Steering: true, Connectors: true, Agents: true, Effort: true}
+	return harness.Capabilities{Steering: true, Connectors: true, Agents: true, Effort: true, Setup: true}
 }
 
 // Naming is Claude Code's, the host's MCP server's tools the host's.

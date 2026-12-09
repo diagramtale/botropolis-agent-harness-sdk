@@ -46,7 +46,9 @@ A profile is a Claude sign-in and configuration of its own, in
 none is named. Every host served under one profile shares its sign-in.
 `login` signs in with the claude.ai login, which brings the person's
 connectors; `login --token` with a long-lived token from
-`claude setup-token`, kept in the macOS Keychain.
+`claude setup-token`, kept in the macOS Keychain. A host can do both
+without a terminal through `harness.Setup`: `serve` installs Claude Code
+when it isn't there, and signs the profile in with a link and a code.
 
 - How the parts fit: [docs/architecture.md](docs/architecture.md).
 - Adding another agent: [docs/writing-a-harness.md](docs/writing-a-harness.md).
