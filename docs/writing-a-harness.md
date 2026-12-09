@@ -33,7 +33,7 @@ the host keeps.
 | `Auth` | Say whether a turn can run now; if it can't, give the one line telling the person how to sign in, naming your own program's command. |
 | `Capabilities` | Say what you support honestly. A host won't start on a harness lacking something it needs. |
 | `Naming` | Turn your tool names into `harness.ToolCall` (kind, command, paths, pattern, MCP server and action). Name the host's MCP tools, and give a shell call for a command. |
-| `Protected` | List your own files and variables, such as your login, settings and token: no tool call may touch them. |
+| `Protected` | List your own files and variables, such as your login, settings and token: no tool call may touch them. List your programs in `NoExec` (the agent's, and your hook's): a shell command running one would run a turn no gate stands before. |
 | `Probe(ctx, call)` | Put a call through your real path to the gate and return the decision. If the gate can't be reached, return an error or a refusal. |
 
 If your harness holds anything to release, such as a socket, make it an
@@ -44,7 +44,8 @@ Your constructor takes `harness.Options` plus a config of your own (see
 - run in `Options.WorkDir`, and keep your state under `Options.Home` or a
   folder of your program's own (a profile);
 - add `Options.Instructions` to the system prompt;
-- give the agent the MCP server in `Options.HostTools`;
+- give the agent the MCP server in `Options.HostTools`, and the host's
+  other servers in `Options.Servers`, whose tools are connectors;
 - pass `Options.Env` to every process you start;
 - with `Options.Connectors`, sign in as the person where you can, so their
   own connectors come too.

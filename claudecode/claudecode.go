@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/diagramtale/botropolis-agent-harness-sdk/harness"
@@ -84,6 +88,7 @@ func New(options harness.Options, config Config) (*Harness, error) {
 			Settings:       string(settings),
 			MCPServer:      options.HostTools.Command,
 			MCPName:        options.HostTools.Name,
+			Servers:        options.Servers,
 			Agents:         agents,
 			Env:            append(append([]string(nil), options.Env...), gate.env()...),
 			Token:          config.Token,
@@ -148,9 +153,12 @@ func (h *Harness) Naming() harness.Naming { return Naming{HostServer: h.MCPName}
 // Protected are Claude Code's own files and variables: its configuration
 // (the login, and settings a tool call could turn hooks off with), save
 // its memory of conversations; the settings, skills and MCP servers it
-// reads from the work folder; and its sign-in variables.
-func (h Harness) Protected() harness.Protected {
+// reads from the work folder; its sign-in variables, and the gate
+// socket's; and its programs, Claude Code and the hook's, which no shell
+// command may run.
+func (h *Harness) Protected() harness.Protected {
 	return harness.Protected{
+		NoExec:    h.programs(),
 		NoWrite:   []string{h.ConfigDir, filepath.Join(h.WorkDir, ".claude"), filepath.Join(h.WorkDir, ".mcp.json")},
 		MayWrite:  []string{filepath.Join(h.ConfigDir, "projects")},
 		Names:     []string{"settings.json", "settings.local.json", ".claude", "claude_config_dir", "disableallhooks"},
@@ -181,4 +189,56 @@ func (h *Harness) Probe(ctx context.Context, call harness.ToolCall) (harness.Dec
 		return harness.Decision{}, err
 	}
 	return readDecision(out)
+}
+
+// claudeInstalls are where Claude Code's installers put `claude`, besides
+// the PATH's: a shell command may run none of them.
+func claudeInstalls() []string {
+	user, _ := os.UserHomeDir()
+	return []string{
+		filepath.Join(user, ".local", "bin", "claude"), filepath.Join(user, ".claude", "local"),
+		"/opt/homebrew/bin/claude", "/usr/local/bin/claude", filepath.Join(user, ".local", "share", "claude"),
+	}
+}
+
+// programs are the programs of this harness that exist: Claude Code as
+// Config.Program names it, wherever it is installed, and the hook's
+// program; each also by its real path, and Claude Code's by the folder
+// of versions its installer keeps beside the one linked.
+func (h *Harness) programs() []string {
+	var programs []string
+	add := func(path string) {
+		if path != "" && !slices.Contains(programs, path) {
+			programs = append(programs, path)
+		}
+	}
+	candidates := append([]string{h.Program}, claudeInstalls()...)
+	if len(h.hook) > 0 {
+		candidates = append(candidates, h.hook[0])
+	}
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		if !strings.ContainsRune(candidate, filepath.Separator) {
+			found, err := exec.LookPath(candidate)
+			if err != nil {
+				continue
+			}
+			candidate = found
+		}
+		if _, err := os.Stat(candidate); err != nil {
+			continue
+		}
+		add(candidate)
+		real, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			continue
+		}
+		if dir := filepath.Dir(real); filepath.Base(dir) == "versions" {
+			real = dir
+		}
+		add(real)
+	}
+	return programs
 }

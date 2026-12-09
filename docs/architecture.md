@@ -55,8 +55,9 @@ put to the gate, as when the host has gone, is refused.
    - A harness without steering refuses the message, and the host runs
      it as a turn of its own.
 2. The harness runs its agent.
-   - The agent's tools are the host's MCP server (`Options.HostTools`)
-     and, with `Capabilities.Connectors`, the person's own connectors.
+   - The agent's tools are the host's MCP server (`Options.HostTools`),
+     its other servers (`Options.Servers`) and, with
+     `Capabilities.Connectors`, the person's own connectors.
 3. Before each tool call runs, the harness puts it through the gate.
    - Claude Code does this with its PreToolUse hook,
      `claude-harness hook`. The hook hands Claude Code's JSON to the
@@ -83,7 +84,8 @@ put to the gate, as when the host has gone, is refused.
   - makes the shell call a probe uses.
 - `Protected`: the harness's own files and environment variables, such as
   Claude Code's configuration folder, its sign-in token and its gate
-  socket. The host keeps every tool call away from them.
+  socket, and its programs (`NoExec`: `claude`, `claude-harness`). The
+  host keeps every tool call away from them.
 - `Probe`: puts a call through the harness's real path to the gate, so the
   host can check, before any turn, that the gate is in the way.
 - `Auth`: whether a turn can run now, and if not, the line saying how to

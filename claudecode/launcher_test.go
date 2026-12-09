@@ -284,3 +284,35 @@ func TestForgetLeavesTheConversation(t *testing.T) {
 		t.Fatalf("a second forget: %v", err)
 	}
 }
+
+// The host's other MCP servers are added beside its own, not always
+// loaded; one with no command, or another's name, is refused.
+func TestTheHostsOtherServers(t *testing.T) {
+	l, _ := launcher(t)
+	l.Servers = []harness.MCPServer{{Name: "slack", Command: []string{"/bin/testbot", "slack-mcp"}}}
+	args, err := l.Args(harness.Turn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(args, "--mcp-config")
+	var config struct {
+		MCPServers map[string]struct {
+			Command    string
+			Args       []string
+			AlwaysLoad bool `json:"alwaysLoad"`
+		} `json:"mcpServers"`
+	}
+	if err = json.Unmarshal([]byte(args[i+1]), &config); err != nil {
+		t.Fatal(err)
+	}
+	slack := config.MCPServers["slack"]
+	if len(config.MCPServers) != 2 || slack.Command != "/bin/testbot" || !slices.Equal(slack.Args, []string{"slack-mcp"}) || slack.AlwaysLoad {
+		t.Fatalf("servers = %+v", config.MCPServers)
+	}
+	for _, bad := range [][]harness.MCPServer{{{Name: "testbot", Command: []string{"/bin/x"}}}, {{Name: "slack"}}, {{Command: []string{"/bin/x"}}}} {
+		l.Servers = bad
+		if _, err := l.Args(harness.Turn{}); err == nil {
+			t.Errorf("servers %+v were taken", bad)
+		}
+	}
+}
