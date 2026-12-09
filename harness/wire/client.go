@@ -117,8 +117,10 @@ func Start(ctx context.Context, launcher Launcher, options harness.Options) (*Cl
 		// A program that ended before it read the request fails its write
 		// (a broken pipe): what it said as it ended says why.
 		if errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed) {
+			// done closes once the pipe's end, with what the program said,
+			// is set.
 			select {
-			case <-c.exited:
+			case <-c.conn.done:
 			case <-time.After(StopGrace):
 			}
 			if ended := c.conn.err(); ended != nil {
