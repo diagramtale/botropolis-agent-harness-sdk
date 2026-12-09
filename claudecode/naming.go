@@ -68,7 +68,7 @@ func (n Naming) Call(name string, input json.RawMessage, cwd string) harness.Too
 			call.Pattern, _ = fields["pattern"].(string)
 		}
 		if kind == harness.Write || kind == harness.Edit {
-			call.Content = contentAfter(kind, call.Paths, cwd, fields)
+			call.Content = contentAfter(name, kind, call.Paths, cwd, fields)
 		}
 		return call
 	}
@@ -81,12 +81,13 @@ func (n Naming) Call(name string, input json.RawMessage, cwd string) harness.Too
 }
 
 // contentAfter is what the file a Write or Edit call names would hold
-// once it ran: Write's content, NotebookEdit's new cell's source, or the
-// file as it is now with Edit's or MultiEdit's replacements applied. It is
-// nil for an input it cannot read: one naming no single file, holding the
-// fields of more than one tool, or an edit of a file it cannot read.
-func contentAfter(kind harness.Kind, paths []string, cwd string, fields map[string]any) *string {
-	if len(paths) != 1 {
+// once it ran: Write's content, or the file as it is now with Edit's or
+// MultiEdit's replacements applied. It is nil for NotebookEdit, whose cell
+// edit leaves a whole notebook this does not work out, and for an input it
+// cannot read: one naming no single file, holding the fields of more than
+// one tool, or an edit of a file it cannot read.
+func contentAfter(name string, kind harness.Kind, paths []string, cwd string, fields map[string]any) *string {
+	if len(paths) != 1 || name == "NotebookEdit" {
 		return nil
 	}
 	_, content := fields["content"]
@@ -103,11 +104,7 @@ func contentAfter(kind harness.Kind, paths []string, cwd string, fields map[stri
 		return nil
 	}
 	if kind == harness.Write {
-		key := "content"
-		if source {
-			key = "new_source"
-		}
-		text, ok := fields[key].(string)
+		text, ok := fields["content"].(string)
 		if !ok {
 			return nil
 		}

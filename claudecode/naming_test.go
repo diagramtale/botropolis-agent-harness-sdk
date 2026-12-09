@@ -79,7 +79,7 @@ func TestClaudeCodesWritesSayWhatTheyLeave(t *testing.T) {
 		want        *string
 	}{
 		{"Write", `{"file_path":"` + file + `","content":"new"}`, ptr("new")},
-		{"NotebookEdit", `{"notebook_path":"` + file + `","new_source":"cell"}`, ptr("cell")},
+		{"NotebookEdit", `{"notebook_path":"` + file + `","new_source":"cell"}`, nil},
 		{"Edit", `{"file_path":"` + file + `","old_string":"a","new_string":"c"}`, ptr("c b a")},
 		{"Edit", `{"file_path":"notes.md","old_string":"a","new_string":"c","replace_all":true}`, ptr("c b c")},
 		{"MultiEdit", `{"file_path":"` + file + `","edits":[{"old_string":"a","new_string":"c"},{"old_string":"b","new_string":"d"}]}`, ptr("c d a")},

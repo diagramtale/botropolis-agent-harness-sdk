@@ -296,7 +296,6 @@ func TestACancelBeforeItsRun(t *testing.T) {
 	}
 }
 
-// The options cross the pipe whole, the gate aside.
 // guarded is what the "options" harness protects: every field set.
 var guarded = harness.Protected{NoRead: []string{"/h/token"}, NoExec: []string{"/bin/agent", "/opt/agent/versions"},
 	NoWrite: []string{"/h"}, MayWrite: []string{"/h/memory"}, Names: []string{"agent"}, Unset: []string{"AGENT_TOKEN"},
@@ -314,6 +313,7 @@ func TestTheProtectedCrossThePipe(t *testing.T) {
 	}
 }
 
+// The options cross the pipe whole, the gate aside.
 func TestTheOptionsCrossThePipe(t *testing.T) {
 	options := harness.Options{Home: "/h", WorkDir: "/w", Instructions: "be brief", Env: []string{"A=1"}, Connectors: true,
 		HostTools: harness.MCPServer{Name: "host", Command: []string{"/bin/host", "mcp"}},
