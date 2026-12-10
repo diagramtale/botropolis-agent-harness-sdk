@@ -50,16 +50,17 @@ func installed(ctx context.Context, program string) harness.Install {
 	if !found {
 		return harness.Install{}
 	}
-	ctx, cancel := context.WithTimeout(ctx, versionWait)
-	defer cancel()
 	name := "Claude Code"
-	// "2.1.330 (Claude Code)"
-	if out, err := exec.CommandContext(ctx, path, "--version").Output(); err == nil {
-		if fields := strings.Fields(string(out)); len(fields) > 0 {
-			name += " " + fields[0]
-		}
+	if version, ok := isClaudeCode(path); ok {
+		name += " " + version
 	}
 	return harness.Install{Installed: true, Program: name}
+}
+
+// notClaudeCode is the error of a `claude` that is not Claude Code, where
+// the installer would put Claude Code: it is never installed over.
+func notClaudeCode(path string) error {
+	return fmt.Errorf("%s isn't Claude Code (its --version doesn't say so), so I won't install Claude Code over it: install Claude Code where I can find it, such as on the PATH, or remove that file", path)
 }
 
 // Install runs Anthropic's installer, fetched over HTTPS and run with
@@ -73,11 +74,17 @@ func (h *Harness) Install(ctx context.Context) (harness.Install, error) {
 	if got := h.Installed(ctx); got.Installed {
 		return got, nil
 	}
+	if bin := claudeBins()[0]; executable(bin) {
+		return harness.Install{}, notClaudeCode(bin)
+	}
 	if err := runInstaller(ctx, h.installer.script); err != nil {
 		return harness.Install{}, err
 	}
 	got := h.Installed(ctx)
 	if !got.Installed {
+		if _, _, other := lookProgram(h.Program); other != "" {
+			return got, notClaudeCode(other)
+		}
 		return got, fmt.Errorf("the installer finished, but Claude Code isn't in %s", strings.Join(claudeBins(), " or "))
 	}
 	log.Printf("installed %s", got.Program)

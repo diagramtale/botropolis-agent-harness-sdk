@@ -87,16 +87,12 @@ type attempt struct {
 // env is Claude Code's environment for signing in its configuration: no
 // token, which would stand in for the login.
 func (l Launcher) signInEnv() []string {
-	var env []string
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if name == tokenEnv || name == "ANTHROPIC_API_KEY" || name == "ANTHROPIC_AUTH_TOKEN" || name == "CLAUDE_CONFIG_DIR" {
-			continue
-		}
-		env = append(env, entry)
-	}
-	return append(env, "CLAUDE_CONFIG_DIR="+l.ConfigDir)
+	return append(without(os.Environ(), signInVars...), "CLAUDE_CONFIG_DIR="+l.ConfigDir)
 }
+
+// signInVars are the variables choosing Claude Code's sign-in and
+// configuration.
+var signInVars = []string{tokenEnv, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CONFIG_DIR"}
 
 // StartSignIn starts `claude auth login` and returns the address it
 // prints, the sign-in then waiting for its code. One waiting is ended

@@ -192,7 +192,7 @@ func TestSignInEndingAtOnce(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	quitter := "#!/bin/sh\necho 'visit: https://claude.com/cai/oauth/authorize?x=1'\necho 'no browser here' >&2\nexit 1\n"
+	quitter := "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.330 (Claude Code)'; exit 0; }\necho 'visit: https://claude.com/cai/oauth/authorize?x=1'\necho 'no browser here' >&2\nexit 1\n"
 	if err := os.WriteFile(bin, []byte(quitter), 0o755); err != nil {
 		t.Fatal(err)
 	}
