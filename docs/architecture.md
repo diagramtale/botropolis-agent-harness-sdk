@@ -105,4 +105,8 @@ put to the gate, as when the host has gone, is refused.
   `~/.local/bin`), and holds `claude auth login` between the two sign-in
   calls, confirming with `claude auth status`. A harness program starts
   without its agent installed: only `Installed` and `Install` work until
-  it is.
+  it is. A `claude` counts as Claude Code only when its `--version` says
+  so: one that doesn't, such as a wrapper that refuses to run, is passed
+  over for the next place (the PATH, the installers' commands, then the
+  newest of `~/.local/share/claude/versions`), and `Install` never runs
+  the installer over one in `~/.local/bin`, saying why instead.

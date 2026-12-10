@@ -62,6 +62,12 @@ type Launcher struct {
 	// the token may not bring: it uses its own login when it has one, and
 	// the token only when it has none.
 	PreferOwnLogin bool
+	// MachineLogin lets turns use the machine's own Claude Code
+	// configuration, as Claude Code uses it with no CLAUDE_CONFIG_DIR
+	// (~/.claude, ~/.claude.json), when it is signed in there: after the
+	// token, before ConfigDir's login. Its settings files are never
+	// removed, nor read by a turn (--setting-sources).
+	MachineLogin bool
 	// AfterResult is how long a turn's input stays open, with no output,
 	// after a result that left a message written unanswered; TurnLimit is
 	// how long it stays open at most. Closing it ends the turn once Claude
@@ -112,6 +118,11 @@ func (l Launcher) Forget() error {
 
 // Args returns the command line of a turn, after the program.
 func (l Launcher) Args(turn harness.Turn) ([]string, error) {
+	return l.args(turn, l.SignIn())
+}
+
+// args are Args for a turn using the sign-in signIn (SignIn).
+func (l Launcher) args(turn harness.Turn, signIn string) ([]string, error) {
 	if l.MCPName == "" {
 		return nil, errors.New("the host's MCP server has no name")
 	}
@@ -163,22 +174,75 @@ func (l Launcher) Args(turn harness.Turn) ([]string, error) {
 	if turn.Effort != "" {
 		args = append(args, "--effort", turn.Effort)
 	}
+	if signIn == SignInMachine {
+		// The machine's settings are the person's own: none of them, such
+		// as one turning hooks off, counts.
+		args = append(args, "--setting-sources", "project,local")
+	}
 	if turn.Fresh {
 		return append(args, "--no-session-persistence"), nil
 	}
-	_, err = os.Stat(filepath.Join(l.WorkDir, startedFile))
+	started, err := os.ReadFile(filepath.Join(l.WorkDir, startedFile))
 	if err == nil {
-		args = append(args, "--continue")
+		// A conversation is continued in the configuration it was started
+		// in: one started in the other has none to continue.
+		_, config, _ := strings.Cut(string(started), "\n")
+		if strings.TrimSpace(config) == configOf(signIn) {
+			args = append(args, "--continue")
+		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	return args, nil
 }
 
+// configOf names the configuration a turn with signIn runs in, as the
+// started file keeps it: "machine", or "" for ConfigDir.
+func configOf(signIn string) string {
+	if signIn == SignInMachine {
+		return "machine"
+	}
+	return ""
+}
+
+// configEnv is env with the configuration a turn with signIn runs in:
+// ConfigDir, or none for the machine's.
+func (l Launcher) configEnv(env []string, signIn string) []string {
+	env = without(env, "CLAUDE_CONFIG_DIR")
+	if signIn == SignInMachine {
+		return env
+	}
+	return append(env, "CLAUDE_CONFIG_DIR="+l.ConfigDir)
+}
+
+// without is env without the variables named.
+func without(env []string, names ...string) []string {
+	var kept []string
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.Contains(names, name) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
 // SettingsFiles are the settings files Claude Code would read besides the
 // command line's: removed before every turn, so none a tool call wrote
 // (`"disableAllHooks": true`, say) counts.
 func (l Launcher) SettingsFiles() []string {
+	return l.settingsFiles(l.SignIn())
+}
+
+// settingsFiles are SettingsFiles for a turn with signIn: never the
+// machine's own, which a turn does not read.
+func (l Launcher) settingsFiles(signIn string) []string {
+	if signIn == SignInMachine {
+		return []string{
+			filepath.Join(l.WorkDir, ".claude", "settings.json"),
+			filepath.Join(l.WorkDir, ".claude", "settings.local.json"),
+		}
+	}
 	return []string{
 		filepath.Join(l.ConfigDir, "settings.json"),
 		filepath.Join(l.ConfigDir, "settings.local.json"),
@@ -193,12 +257,13 @@ func (l Launcher) SettingsFiles() []string {
 // or at TurnLimit: a result that never names a message can't hold the
 // turn open.
 func (l Launcher) Run(ctx context.Context, turn harness.Turn) (harness.Result, error) {
-	for _, path := range l.SettingsFiles() {
+	signIn := l.SignIn()
+	for _, path := range l.settingsFiles(signIn) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return harness.Result{}, fmt.Errorf("removing %s: %w", path, err)
 		}
 	}
-	args, err := l.Args(turn)
+	args, err := l.args(turn, signIn)
 	if err != nil {
 		return harness.Result{}, err
 	}
@@ -208,7 +273,7 @@ func (l Launcher) Run(ctx context.Context, turn harness.Turn) (harness.Result, e
 	defer kill()
 	command := exec.CommandContext(ctx, l.program(), args...)
 	command.Dir = l.WorkDir
-	command.Env = append(append(append(os.Environ(), "CLAUDE_CONFIG_DIR="+l.ConfigDir), l.Env...), turn.Env...)
+	command.Env = append(append(l.configEnv(os.Environ(), signIn), l.Env...), turn.Env...)
 	if token := l.token(); token != "" {
 		command.Env = append(command.Env, tokenEnv+"="+token)
 	}
@@ -356,7 +421,7 @@ func (l Launcher) Run(ctx context.Context, turn harness.Turn) (harness.Result, e
 		return harness.Result{}, fmt.Errorf("claude: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if result.SessionID != "" && !turn.Fresh {
-		_ = os.WriteFile(filepath.Join(l.WorkDir, startedFile), []byte(result.SessionID+"\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(l.WorkDir, startedFile), []byte(result.SessionID+"\n"+configOf(signIn)+"\n"), 0o600)
 	}
 	result.IsError = result.IsError || err != nil
 	return result, nil
@@ -383,7 +448,7 @@ const tokenEnv = "CLAUDE_CODE_OAUTH_TOKEN"
 // token is the sign-in token when this turn is to use it: there is one,
 // and the host doesn't prefer a login of the configuration's that it has.
 func (l Launcher) token() string {
-	if l.Token == nil || (l.PreferOwnLogin && l.Account() != "") {
+	if l.Token == nil || (l.PreferOwnLogin && l.ownLogin()) {
 		return ""
 	}
 	token, err := l.Token()
@@ -401,10 +466,14 @@ func (l Launcher) SignedIn() bool {
 }
 
 // SignIn is the sign-in a turn uses now: SignInToken, the token;
-// SignInLogin, the configuration's login; or "", none.
+// SignInMachine, the machine's own login (MachineLogin); SignInLogin,
+// ConfigDir's login; or "", none.
 func (l Launcher) SignIn() string {
 	if l.token() != "" {
 		return SignInToken
+	}
+	if _, ok := l.MachineAccount(); ok {
+		return SignInMachine
 	}
 	if l.Account() != "" {
 		return SignInLogin
@@ -412,11 +481,80 @@ func (l Launcher) SignIn() string {
 	return ""
 }
 
+// ownLogin is whether a login of the host's own is there, the machine's
+// or ConfigDir's, which a host using connectors prefers to the token.
+func (l Launcher) ownLogin() bool {
+	if _, ok := l.MachineAccount(); ok {
+		return true
+	}
+	return l.Account() != ""
+}
+
 // The sign-ins a turn may use (SignIn).
 const (
-	SignInToken = "token"
-	SignInLogin = "login"
+	SignInToken   = "token"
+	SignInMachine = "machine"
+	SignInLogin   = "login"
 )
+
+// machineRecheck is how long whether the machine is signed in is kept
+// before `claude auth status` is asked again.
+var machineRecheck = 30 * time.Second
+
+// machineChecks are the machine's sign-ins, by the program asked.
+var machineChecks struct {
+	sync.Mutex
+	byProgram map[string]machineCheck
+}
+
+type machineCheck struct {
+	at    time.Time
+	email string
+	ok    bool
+}
+
+// MachineAccount is the machine's own Claude Code login, when
+// MachineLogin is set and `claude auth status`, with no
+// CLAUDE_CONFIG_DIR, says it is signed in: its email, which may be
+// empty, and true.
+func (l Launcher) MachineAccount() (email string, ok bool) {
+	if !l.MachineLogin {
+		return "", false
+	}
+	program, found := findProgram(l.Program)
+	if !found {
+		return "", false
+	}
+	machineChecks.Lock()
+	check, seen := machineChecks.byProgram[program]
+	machineChecks.Unlock()
+	if seen && time.Since(check.at) < machineRecheck {
+		return check.email, check.ok
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), statusWait)
+	defer cancel()
+	command := exec.CommandContext(ctx, program, "auth", "status", "--json")
+	command.Env = without(os.Environ(), signInVars...)
+	command.WaitDelay = time.Second
+	out, _ := command.Output()
+	var status authStatus
+	ok = json.Unmarshal(out, &status) == nil && status.LoggedIn
+	check = machineCheck{at: time.Now(), email: status.Email, ok: ok}
+	machineChecks.Lock()
+	if machineChecks.byProgram == nil {
+		machineChecks.byProgram = map[string]machineCheck{}
+	}
+	machineChecks.byProgram[program] = check
+	machineChecks.Unlock()
+	return check.email, check.ok
+}
+
+// machineConfig is the machine's own Claude Code configuration: its
+// folder and its file.
+func machineConfig() (dir string, file string) {
+	user, _ := os.UserHomeDir()
+	return filepath.Join(user, ".claude"), filepath.Join(user, ".claude.json")
+}
 
 // Login runs Claude Code interactively in its configuration, for the
 // person to sign in with /login.

@@ -31,6 +31,9 @@ type Config struct {
 	// SignIn is the line telling the person how to sign Claude in, when it
 	// is not; "Claude isn't signed in." when empty.
 	SignIn string
+	// MachineLogin lets turns use the machine's own Claude Code sign-in
+	// and configuration when it is signed in there (Launcher).
+	MachineLogin bool
 	// InstallScript is the address of the installer Install runs;
 	// Anthropic's (InstallScript) when empty.
 	InstallScript string
@@ -101,6 +104,7 @@ func New(options harness.Options, config Config) (*Harness, error) {
 			Env:            append(append([]string(nil), options.Env...), gate.env()...),
 			Token:          config.Token,
 			PreferOwnLogin: options.Connectors,
+			MachineLogin:   config.MachineLogin,
 			AfterResult:    config.AfterResult,
 			TurnLimit:      config.TurnLimit,
 			KillAfter:      config.KillAfter,
@@ -144,6 +148,11 @@ func (h *Harness) Auth() harness.Auth {
 	switch h.SignIn() {
 	case SignInToken:
 		return harness.Auth{SignedIn: true, Who: "a long-lived Claude token"}
+	case SignInMachine:
+		if who, _ := h.MachineAccount(); who != "" {
+			return harness.Auth{SignedIn: true, Who: who + " (this machine's claude.ai login)"}
+		}
+		return harness.Auth{SignedIn: true, Who: "this machine's claude.ai login"}
 	case SignInLogin:
 		return harness.Auth{SignedIn: true, Who: h.Account() + " (claude.ai login)"}
 	}
@@ -166,11 +175,21 @@ func (h *Harness) Naming() harness.Naming { return Naming{HostServer: h.MCPName}
 // reads from the work folder; its sign-in variables, and the gate
 // socket's; and its programs, Claude Code and the hook's, which no shell
 // command may run.
+//
+// With MachineLogin, the machine's own configuration is protected alike,
+// signed in there yet or not, as the host reads Protected once.
 func (h *Harness) Protected() harness.Protected {
+	noWrite := []string{h.ConfigDir, filepath.Join(h.WorkDir, ".claude"), filepath.Join(h.WorkDir, ".mcp.json")}
+	mayWrite := []string{filepath.Join(h.ConfigDir, "projects")}
+	if h.MachineLogin {
+		dir, file := machineConfig()
+		noWrite = append(noWrite, dir, file)
+		mayWrite = append(mayWrite, filepath.Join(dir, "projects"))
+	}
 	return harness.Protected{
 		NoExec:    h.programs(),
-		NoWrite:   []string{h.ConfigDir, filepath.Join(h.WorkDir, ".claude"), filepath.Join(h.WorkDir, ".mcp.json")},
-		MayWrite:  []string{filepath.Join(h.ConfigDir, "projects")},
+		NoWrite:   noWrite,
+		MayWrite:  mayWrite,
 		Names:     []string{"settings.json", "settings.local.json", ".claude", "claude_config_dir", "disableallhooks"},
 		Unset:     []string{"CLAUDE_CONFIG_DIR", tokenEnv, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_ENV_FILE", GateSocketEnv, GatePIDEnv},
 		DenyNamed: map[string][]string{h.WorkDir: {".claude"}},

@@ -31,7 +31,11 @@ func (h *Harness) Connectors(ctx context.Context) ([]string, error) {
 	defer cancel()
 	command := exec.CommandContext(ctx, program, "mcp", "list")
 	command.Dir = h.ConfigDir
-	command.Env = append(h.signInEnv(), waitForConnectors)
+	env := h.signInEnv()
+	if h.SignIn() == SignInMachine {
+		env = without(os.Environ(), signInVars...)
+	}
+	command.Env = append(env, waitForConnectors)
 	out, err := command.Output()
 	if err != nil && len(out) == 0 {
 		return nil, fmt.Errorf("claude mcp list: %w", err)

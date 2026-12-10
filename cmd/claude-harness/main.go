@@ -170,8 +170,13 @@ func (p profile) loginCommand() string {
 
 // launcher is the profile's Claude Code, for signing in and its status.
 func (p profile) launcher() claudecode.Launcher {
-	return claudecode.Launcher{Program: p.claude, ConfigDir: p.configDir(), WorkDir: p.dir, Token: p.keychain().Read}
+	return claudecode.Launcher{Program: p.claude, ConfigDir: p.configDir(), WorkDir: p.dir, Token: p.keychain().Read, MachineLogin: p.machineLogin()}
 }
+
+// machineLogin is whether the profile uses the machine's own Claude Code
+// sign-in when it is signed in there: the default profile does, a named
+// one keeps its own.
+func (p profile) machineLogin() bool { return p.name == DefaultProfile }
 
 func serve(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error {
 	p, err := flags("serve", args, stderr, nil)
@@ -189,11 +194,12 @@ func serve(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer
 	log.SetPrefix("claude-harness: ")
 	return wire.Serve(ctx, stdin, stdout, func(_ context.Context, options harness.Options) (harness.Harness, error) {
 		return claudecode.New(options, claudecode.Config{
-			Program:   p.claude,
-			ConfigDir: p.configDir(),
-			Hook:      []string{self, "hook"},
-			Token:     p.keychain().Read,
-			SignIn:    "Claude isn't signed in: run `" + p.loginCommand() + "`.",
+			Program:      p.claude,
+			ConfigDir:    p.configDir(),
+			Hook:         []string{self, "hook"},
+			Token:        p.keychain().Read,
+			MachineLogin: p.machineLogin(),
+			SignIn:       "Claude isn't signed in: run `" + p.loginCommand() + "`.",
 		})
 	})
 }
@@ -233,6 +239,12 @@ func status(args []string, stdout io.Writer, stderr io.Writer) (bool, error) {
 	switch l.SignIn() {
 	case claudecode.SignInToken:
 		fmt.Fprintf(stdout, "Profile %s is signed in with a long-lived Claude token.\n", p.name)
+	case claudecode.SignInMachine:
+		if who, _ := l.MachineAccount(); who != "" {
+			fmt.Fprintf(stdout, "Profile %s uses this machine's Claude Code sign-in (%s).\n", p.name, who)
+		} else {
+			fmt.Fprintf(stdout, "Profile %s uses this machine's Claude Code sign-in.\n", p.name)
+		}
 	case claudecode.SignInLogin:
 		fmt.Fprintf(stdout, "Profile %s is signed in as %s.\n", p.name, l.Account())
 	default:

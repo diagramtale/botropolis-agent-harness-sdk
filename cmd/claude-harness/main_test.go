@@ -191,6 +191,9 @@ func TestProfiles(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(HomeEnv, home)
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	// A machine of its own, with no Claude Code of its own signed in.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", "/usr/bin:/bin")
 	code, out, _ := runMain(t, "status", "--profile", "ke")
 	if code != 1 || !strings.Contains(out, "claude-harness login --profile ke") {
 		t.Fatalf("signed out: %d %q", code, out)
@@ -287,5 +290,34 @@ printf '%s' '{"oauthAccount":{"emailAddress":"owner@example.com"}}' > "$CLAUDE_C
 	code = run([]string{"login", "--profile", "work", "--token", "--claude", claude}, strings.NewReader("not-a-token\n"), &stdout, &stderr)
 	if code == 0 {
 		t.Fatal("a bad token was kept")
+	}
+}
+
+// The default profile uses the machine's own Claude Code sign-in when it
+// is signed in there; a named profile keeps its own. (W12.3)
+func TestTheDefaultProfileUsesTheMachinesSignIn(t *testing.T) {
+	t.Setenv(HomeEnv, t.TempDir())
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	claude := filepath.Join(user, ".local", "bin", "claude")
+	if err := os.MkdirAll(filepath.Dir(claude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+case "$1 $2" in
+"--version ") echo "2.1.330 (Claude Code)" ;;
+"auth status") if [ -z "$CLAUDE_CONFIG_DIR" ]; then echo '{"loggedIn":true,"email":"machine@example.com"}'; else echo '{"loggedIn":false}'; exit 1; fi ;;
+esac
+`
+	if err := os.WriteFile(claude, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runMain(t, "status"); code != 0 || !strings.Contains(out, "this machine's Claude Code sign-in (machine@example.com)") {
+		t.Fatalf("default profile: %d %q", code, out)
+	}
+	if code, out, _ := runMain(t, "status", "--profile", "work"); code != 1 || !strings.Contains(out, "isn't signed in") {
+		t.Fatalf("a named profile: %d %q", code, out)
 	}
 }
