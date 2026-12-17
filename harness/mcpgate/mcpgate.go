@@ -116,16 +116,23 @@ func (s *Server) Close() error {
 // decision. An error is a gate that could not be reached or believed,
 // which refuses the call.
 func Ask(ctx context.Context, request Request) (harness.Decision, error) {
-	socket := os.Getenv(SocketEnv)
-	pid, err := strconv.Atoi(os.Getenv(PIDEnv))
+	return AskWith(ctx, os.Getenv, request)
+}
+
+// AskWith is Ask, reading the gate's address, and the turn's conversation
+// and held approval, with getenv rather than from this process's
+// environment: a harness probing its own gate gives its proxies' (Server.Env).
+func AskWith(ctx context.Context, getenv func(string) string, request Request) (harness.Decision, error) {
+	socket := getenv(SocketEnv)
+	pid, err := strconv.Atoi(getenv(PIDEnv))
 	if socket == "" || err != nil {
 		return harness.Decision{}, errors.New("the gate is not reachable: this server runs only under its harness")
 	}
 	if request.Conversation == "" {
-		request.Conversation = os.Getenv(harness.ConversationEnv)
+		request.Conversation = getenv(harness.ConversationEnv)
 	}
 	if request.Held == "" {
-		request.Held = os.Getenv(harness.HeldEnv)
+		request.Held = getenv(harness.HeldEnv)
 	}
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
