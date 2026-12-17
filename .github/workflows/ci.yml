@@ -19,7 +19,11 @@ jobs:
           - os: linux
             runner: [self-hosted, Linux]
           - os: macos
-            runner: [self-hosted, macOS]
+            # Any self-hosted Mac in the owner's macos runner group, as
+            # botropolis-bot-dev-sdk's CI asks.
+            runner:
+              group: macos
+              labels: [self-hosted, macOS]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
