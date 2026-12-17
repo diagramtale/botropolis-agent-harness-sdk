@@ -3,6 +3,7 @@ package harnesstest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
@@ -37,6 +38,10 @@ type Fake struct {
 	InstallErr     error
 	SignInCode     string
 	ConnectorNames []string
+	// Choices are its SignInChoices; StartSignInWith takes one of them,
+	// and Chosen says which it was given last.
+	Choices []harness.SignInChoice
+	chosen  string
 
 	mu       sync.Mutex
 	turns    []harness.Turn
@@ -46,8 +51,9 @@ type Fake struct {
 }
 
 var (
-	_ harness.Harness = (*Fake)(nil)
-	_ harness.Setup   = (*Fake)(nil)
+	_ harness.Harness       = (*Fake)(nil)
+	_ harness.Setup         = (*Fake)(nil)
+	_ harness.SignInChooser = (*Fake)(nil)
 )
 
 // Agent is a fake turn's agent, making tool calls through the gate.
@@ -260,6 +266,32 @@ func (f *Fake) FinishSignIn(_ context.Context, code string) (harness.Auth, error
 		return harness.Auth{}, errors.New("the code was refused")
 	}
 	return f.Auth(), nil
+}
+
+// SignInChoices are Choices.
+func (f *Fake) SignInChoices(context.Context) []harness.SignInChoice {
+	return append([]harness.SignInChoice(nil), f.Choices...)
+}
+
+// StartSignInWith starts a sign-in as StartSignIn does, for one of
+// Choices.
+func (f *Fake) StartSignInWith(ctx context.Context, choice string) (harness.SignInStart, error) {
+	for _, c := range f.Choices {
+		if c.ID == choice {
+			f.mu.Lock()
+			f.chosen = choice
+			f.mu.Unlock()
+			return f.StartSignIn(ctx)
+		}
+	}
+	return harness.SignInStart{}, fmt.Errorf("no sign-in %q", choice)
+}
+
+// Chosen is the choice StartSignInWith was given last.
+func (f *Fake) Chosen() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.chosen
 }
 
 // Connectors are ConnectorNames.

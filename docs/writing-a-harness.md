@@ -42,7 +42,10 @@ terminal: `Installed`, `Install` (for this user, no admin rights; one
 at a time), `StartSignIn` (the page to open, and whether it gives a
 code), `FinishSignIn(code)` (the code is a secret: never log it nor put
 it in an error) and `Connectors`. Your program must start without your
-agent installed, answering `Installed` and `Install`.
+agent installed, answering `Installed` and `Install`. If your agent signs
+in to one of several accounts, also implement `harness.SignInChooser`:
+`SignInChoices` lists them, and `StartSignInWith` starts the one the
+person picks, as OpenCode's harness does (`opencode/`).
 
 If your harness holds anything to release, such as a socket, make it an
 `io.Closer`: `wire.Serve` closes it as the host goes.
@@ -76,7 +79,7 @@ Set each call's `Held` and `Conversation` from the turn's environment
 from anything the agent says.
 
 How you reach the gate is your harness's own business:
-- **Through MCP alone**, as Codex does (`codex/`): turn your agent's own
+- **Through MCP alone**, as Codex and OpenCode do (`codex/`, `opencode/`): turn your agent's own
   tools off and give it only MCP servers, each behind a proxy of
   `harness/mcpgate` (`mcpgate.Proxy`), with `mcpgate.Shell` as its shell.
   Each proxy asks the gate over a socket your program serves

@@ -18,12 +18,12 @@ jobs:
           go-version-file: go.mod
       - name: Test
         run: go test ./...
-      - name: Build claude-harness and codex-harness
+      - name: Build claude-harness, codex-harness and opencode-harness
         env:
           TAG: ${{ github.ref_name }}
         run: |
           mkdir dist
-          for program in claude-harness codex-harness; do
+          for program in claude-harness codex-harness opencode-harness; do
             for target in darwin/arm64 darwin/amd64 linux/amd64; do
               os=${target%/*}; arch=${target#*/}
               name="${program}_${TAG}_${os}_${arch}"

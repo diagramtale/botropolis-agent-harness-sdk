@@ -140,7 +140,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return h.Probe(ctx, probe.Call)
-	case methodSetupInstalled, methodSetupInstall, methodSetupSignIn, methodSetupFinish, methodSetupConnectors:
+	case methodSetupInstalled, methodSetupInstall, methodSetupSignIn, methodSetupFinish, methodSetupConnectors, methodSetupChoices:
 		return s.setup(ctx, h, method, params)
 	case methodNamingCall:
 		var call namingCallParams
@@ -236,7 +236,26 @@ func (s *server) setup(ctx context.Context, h harness.Harness, method string, pa
 	case methodSetupInstall:
 		return setup.Install(ctx)
 	case methodSetupSignIn:
-		return setup.StartSignIn(ctx)
+		var signIn signInParams
+		if len(params) > 0 && string(params) != "null" {
+			if err := decode(method, params, &signIn); err != nil {
+				return nil, err
+			}
+		}
+		if signIn.Choice == "" {
+			return setup.StartSignIn(ctx)
+		}
+		chooser, ok := setup.(harness.SignInChooser)
+		if !ok {
+			return nil, fmt.Errorf("this harness offers no choice of sign-in: %q", signIn.Choice)
+		}
+		return chooser.StartSignInWith(ctx, signIn.Choice)
+	case methodSetupChoices:
+		choices := []harness.SignInChoice{}
+		if chooser, ok := setup.(harness.SignInChooser); ok {
+			choices = append(choices, chooser.SignInChoices(ctx)...)
+		}
+		return choices, nil
 	case methodSetupFinish:
 		var finish finishParams
 		if err := decode(method, params, &finish); err != nil {

@@ -54,6 +54,28 @@ type SignInStart struct {
 	Code string `json:",omitempty"`
 }
 
+// SignInChoice is one account the agent can sign in to, such as a model
+// provider's, for the person to pick before signing in.
+type SignInChoice struct {
+	// ID names it to StartSignInWith.
+	ID string
+	// Label is what the person sees, such as "ChatGPT".
+	Label string
+}
+
+// SignInChooser is optional, on a Setup whose agent signs in to one of
+// several accounts: the host shows SignInChoices and starts the one the
+// person picks with StartSignInWith, rather than StartSignIn, which
+// starts the first.
+type SignInChooser interface {
+	// SignInChoices are the accounts, the first the one StartSignIn
+	// starts; none when the harness can't tell.
+	SignInChoices(ctx context.Context) []SignInChoice
+	// StartSignInWith starts signing in to the account choice names, as
+	// StartSignIn does; a choice not among SignInChoices is refused.
+	StartSignInWith(ctx context.Context, choice string) (SignInStart, error)
+}
+
 // SetupOf returns h's Setup, when it has one and says so in its
 // Capabilities.
 func SetupOf(h Harness) (Setup, bool) {

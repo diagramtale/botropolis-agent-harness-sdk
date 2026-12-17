@@ -61,8 +61,9 @@ type Client struct {
 }
 
 var (
-	_ harness.Harness = (*Client)(nil)
-	_ harness.Setup   = (*Client)(nil)
+	_ harness.Harness       = (*Client)(nil)
+	_ harness.Setup         = (*Client)(nil)
+	_ harness.SignInChooser = (*Client)(nil)
 )
 
 // Start starts the harness program launcher names and opens the contract
@@ -329,6 +330,26 @@ func (c *Client) Install(ctx context.Context) (harness.Install, error) {
 func (c *Client) StartSignIn(ctx context.Context) (harness.SignInStart, error) {
 	var start harness.SignInStart
 	err := c.conn.call(ctx, methodSetupSignIn, struct{}{}, &start)
+	return start, err
+}
+
+// SignInChoices asks the program for the accounts its agent can sign in
+// to; none when it offers no choice or does not answer.
+func (c *Client) SignInChoices(ctx context.Context) []harness.SignInChoice {
+	var choices []harness.SignInChoice
+	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	if err := c.conn.call(ctx, methodSetupChoices, struct{}{}, &choices); err != nil {
+		return nil
+	}
+	return choices
+}
+
+// StartSignInWith asks the program to start signing in to the account
+// choice names.
+func (c *Client) StartSignInWith(ctx context.Context, choice string) (harness.SignInStart, error) {
+	var start harness.SignInStart
+	err := c.conn.call(ctx, methodSetupSignIn, signInParams{Choice: choice}, &start)
 	return start, err
 }
 

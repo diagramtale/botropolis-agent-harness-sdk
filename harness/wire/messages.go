@@ -30,7 +30,14 @@ const (
 	methodSetupSignIn     = "setup.sign_in"
 	methodSetupFinish     = "setup.finish_sign_in"
 	methodSetupConnectors = "setup.connectors"
+	methodSetupChoices    = "setup.sign_in_choices"
 )
+
+// signInParams are setup.sign_in's: the account picked, when the
+// harness offers a choice (harness.SignInChooser).
+type signInParams struct {
+	Choice string `json:"choice,omitempty"`
+}
 
 // finishParams are setup.finish_sign_in's: the code is a secret.
 type finishParams struct {
