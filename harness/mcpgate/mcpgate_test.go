@@ -221,7 +221,9 @@ func TestProxyRefusesWhatTheGateRefuses(t *testing.T) {
 }
 
 func TestProxyRefusesACommandInstead(t *testing.T) {
-	gate(t, func(context.Context, Request) harness.Decision { return harness.Decision{Allowed: true, Command: "true"} })
+	gate(t, func(context.Context, Request) harness.Decision {
+		return harness.Decision{Allowed: true, Command: "true"}
+	})
 	call := proxy(t)
 	if out, isError := text(call(1, "tools/call", map[string]any{"name": "send"})); !isError || !strings.Contains(out, "refused") {
 		t.Fatalf("result = %q (error %v)", out, isError)
