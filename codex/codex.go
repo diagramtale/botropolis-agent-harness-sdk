@@ -81,7 +81,7 @@ var serverName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 var offFeatures = []string{
 	"shell_tool", "unified_exec", "shell_snapshot", "browser_use", "browser_use_external",
 	"in_app_browser", "computer_use", "image_generation", "multi_agent", "multi_agent_v2",
-	"apps", "plugins", "remote_plugin", "memories", "code_mode", "code_mode_host",
+	"apps", "plugins", "remote_plugin", "memories",
 	"tool_suggest", "skill_mcp_dependency_install", "goals", "sleep_tool",
 	"request_permissions_tool", "standalone_web_search", "js_repl",
 }

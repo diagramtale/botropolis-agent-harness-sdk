@@ -19,6 +19,10 @@ host's gate.
 - `cmd/claude-harness/` is the **program** serving `claudecode` over the
   pipe. Each release attaches it, built for macOS (arm64, amd64) and
   Linux (amd64).
+- `codex/` is **OpenAI Codex CLI's implementation**, and
+  `cmd/codex-harness/` its program, released alike. Codex's own tools are
+  turned off: its only tools are MCP servers, each behind a proxy of
+  `harness/mcpgate/` that puts every call to the host's gate first.
 
 A host depends on the contract alone, and picks a harness by the command
 line it starts:
@@ -57,14 +61,49 @@ its settings files (`--setting-sources project,local`), and tool calls may
 not write it, save its conversations. A long-lived token of the profile's
 still comes first; a named profile always keeps its own folder.
 
+## codex-harness
+
+```
+codex-harness serve [--profile NAME] [--codex PATH]   serve the contract on stdin/stdout
+codex-harness login [--profile NAME] [--codex PATH]   sign a profile in to Codex (ChatGPT)
+codex-harness status [--profile NAME]                 say whether a profile is signed in
+codex-harness version                                 print the version
+```
+
+A profile is a Codex folder of its own (`CODEX_HOME`), in
+`~/.codex-harness/NAME` (`$CODEX_HARNESS_HOME/NAME`). `login` signs in
+with ChatGPT by a device code: open the link, sign in, type the code. A
+host can do the same without a terminal through `harness.Setup`, whose
+`SignInStart.Code` is that code; `serve` installs Codex when it isn't
+there, from its latest GitHub release for this system, checked against
+the release's published sha256, into `~/.codex-harness/bin`. The
+`default` profile uses the machine's own Codex sign-in (`~/.codex`) until
+it has one of its own.
+
+How a turn is gated:
+
+- Codex's shell, web search, browser, image, plugin and subagent tools are
+  turned off, its sandbox is read-only, and it never asks for approval.
+- Its tools are MCP servers alone: the host's, each started through
+  `codex-harness mcp-proxy`, and a shell of the harness's own
+  (`codex-harness mcp-shell`, the `local` server). Each puts every
+  `tools/call` to the host's gate over a Unix socket of `serve`'s, and
+  believes only the `serve` that started Codex. A refused call never
+  reaches its server, and its reason is the call's result.
+- Behind that, a PreToolUse hook (`codex-harness hook`) denies any tool
+  that is not one of those servers': one of Codex's own that a newer
+  Codex adds, or a server of the person's own Codex configuration.
+
 - How the parts fit: [docs/architecture.md](docs/architecture.md).
 - Adding another agent: [docs/writing-a-harness.md](docs/writing-a-harness.md).
 
 ## Tests
 
 `go test ./...`, plus `go vet ./...` and `gofmt -l .`. CI runs all three
-on Linux and macOS (`.github/workflows/ci.yml`). A tag `v*` builds and
-attaches `claude-harness` to its release (`.github/workflows/release.yml`).
+on Linux and macOS, on the owner's self-hosted runners
+(`.github/workflows/ci.yml`). A tag `v*` builds and attaches
+`claude-harness` and `codex-harness` to its release
+(`.github/workflows/release.yml`).
 
 `structure_test.go` enforces the import rules between the parts, and
 that the SDK names no host.

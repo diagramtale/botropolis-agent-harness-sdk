@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -118,22 +117,6 @@ func (h *Harness) Installed(ctx context.Context) harness.Install {
 	return harness.Install{Installed: true, Program: name}
 }
 
-// target is Codex's name for this machine, as its release assets are
-// named; "" for one it has no release for.
-func target() string {
-	switch runtime.GOOS + "/" + runtime.GOARCH {
-	case "linux/amd64":
-		return "x86_64-unknown-linux-musl"
-	case "linux/arm64":
-		return "aarch64-unknown-linux-musl"
-	case "darwin/arm64":
-		return "aarch64-apple-darwin"
-	case "darwin/amd64":
-		return "x86_64-apple-darwin"
-	}
-	return ""
-}
-
 // release is the part of GitHub's release the installer reads.
 type release struct {
 	Tag    string `json:"tag_name"`
@@ -157,7 +140,7 @@ func (h *Harness) Install(ctx context.Context) (harness.Install, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, installWait)
 	defer cancel()
-	if err := i.install(ctx, target()); err != nil {
+	if err := i.install(ctx, target); err != nil {
 		return harness.Install{}, err
 	}
 	installed := h.Installed(ctx)
@@ -169,7 +152,7 @@ func (h *Harness) Install(ctx context.Context) (harness.Install, error) {
 
 func (i *installer) install(ctx context.Context, target string) error {
 	if target == "" {
-		return fmt.Errorf("Codex has no release for %s/%s", runtime.GOOS, runtime.GOARCH)
+		return errors.New("Codex has no release for this system")
 	}
 	releases := i.releases
 	if releases == "" {

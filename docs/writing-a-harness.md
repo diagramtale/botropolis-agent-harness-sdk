@@ -76,6 +76,11 @@ Set each call's `Held` and `Conversation` from the turn's environment
 from anything the agent says.
 
 How you reach the gate is your harness's own business:
+- **Through MCP alone**, as Codex does (`codex/`): turn your agent's own
+  tools off and give it only MCP servers, each behind a proxy of
+  `harness/mcpgate` (`mcpgate.Proxy`), with `mcpgate.Shell` as its shell.
+  Each proxy asks the gate over a socket your program serves
+  (`mcpgate.Listen`) before a call goes on.
 - **In process**: call `Options.Gate.Decide` directly.
 - **Out of process**, as Claude Code does: your agent starts a hook
   before each call. Claude Code's hook is `claude-harness hook`. It hands
