@@ -340,7 +340,9 @@ func (h *Harness) StartSignIn(ctx context.Context) (harness.SignInStart, error) 
 	ended := make(chan struct{})
 	output := &lockedText{}
 	found := make(chan harness.SignInStart, 1)
+	readDone := make(chan struct{})
 	go func() {
+		defer close(readDone)
 		defer readEnd.Close()
 		scanner := bufio.NewScanner(readEnd)
 		var start harness.SignInStart
@@ -362,6 +364,9 @@ func (h *Harness) StartSignIn(ctx context.Context) (harness.SignInStart, error) 
 	}()
 	go func() {
 		_ = command.Wait()
+		// The sign-in has ended once its last line is read: a failure
+		// says why in it.
+		<-readDone
 		close(ended)
 	}()
 	expiry := time.AfterFunc(signInLifetime, func() { _ = killGroup(command) })

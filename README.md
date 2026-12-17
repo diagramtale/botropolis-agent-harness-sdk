@@ -23,6 +23,10 @@ host's gate.
   `cmd/codex-harness/` its program, released alike. Codex's own tools are
   turned off: its only tools are MCP servers, each behind a proxy of
   `harness/mcpgate/` that puts every call to the host's gate first.
+- `opencode/` is **OpenCode's implementation**, and
+  `cmd/opencode-harness/` its program, released alike. OpenCode's own
+  tools are turned off in the same way: its tools are MCP servers behind
+  `harness/mcpgate/`.
 
 A host depends on the contract alone, and picks a harness by the command
 line it starts:
@@ -99,6 +103,43 @@ How a turn is gated:
   that is not one of those servers': one of Codex's own that a newer
   Codex adds, or a server of the person's own Codex configuration.
 
+## opencode-harness
+
+```
+opencode-harness serve [--profile NAME] [--opencode PATH]   serve the contract on stdin/stdout
+opencode-harness login [--profile NAME] [--opencode PATH] [--account chatgpt|github-copilot|opencode-zen]
+                                                            sign a profile in
+opencode-harness status [--profile NAME]                    say whether a profile is signed in
+opencode-harness version                                    print the version
+```
+
+A profile is an OpenCode folder of its own (its configuration, sign-in
+and sessions, as OpenCode's XDG folders), in `~/.opencode-harness/NAME`
+(`$OPENCODE_HARNESS_HOME/NAME`). `login` signs in by a device code to
+ChatGPT, GitHub Copilot or OpenCode Zen: open the link, sign in, type the
+code. A host can do the same without a terminal through `harness.Setup`,
+and offer the accounts through `harness.SignInChooser`. When OpenCode
+isn't there, the host can have `serve` install it (`Setup.Install`):
+OpenCode `opencode.Version`, the release its lockdown was checked
+against, from GitHub, checked against the release's published sha256,
+into `~/.opencode-harness/bin`. The person's own OpenCode configuration
+and sign-in, the work folder's, and Claude Code's files are left out.
+
+How a turn is gated:
+
+- OpenCode's `tools` setting turns every tool of its own off: its shell,
+  files, web fetch and search, code mode (`execute`), subagents, skills,
+  automations, worktrees and the rest. Automations, web search, sharing
+  and updates are turned off besides.
+- Its tools are MCP servers alone: the host's, each started through
+  `opencode-harness mcp-proxy`, and a shell of the harness's own
+  (`opencode-harness mcp-shell`, the `local` server), outside code mode.
+  Each puts every `tools/call` to the host's gate, as for Codex.
+- Behind that, a turn in which OpenCode ran a tool of its own anyway is
+  stopped at once and fails.
+- The turn's system prompt, or the host's instructions, replace
+  OpenCode's own, as an agent of the turn's configuration.
+
 - How the parts fit: [docs/architecture.md](docs/architecture.md).
 - Adding another agent: [docs/writing-a-harness.md](docs/writing-a-harness.md).
 
@@ -107,7 +148,7 @@ How a turn is gated:
 `go test ./...`, plus `go vet ./...` and `gofmt -l .`. CI runs all three
 on Linux and macOS, on the owner's self-hosted runners
 (`.github/workflows/ci.yml`). A tag `v*` builds and attaches
-`claude-harness` and `codex-harness` to its release
+`claude-harness`, `codex-harness` and `opencode-harness` to its release
 (`.github/workflows/release.yml`).
 
 `structure_test.go` enforces the import rules between the parts, and

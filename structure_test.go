@@ -72,6 +72,8 @@ func TestThePackagesStayApart(t *testing.T) {
 			may = []string{"harness", "claudecode"}
 		case under(p.ImportPath, "codex"):
 			may = []string{"harness", "harness/mcpgate", "codex"}
+		case under(p.ImportPath, "opencode"):
+			may = []string{"harness", "harness/mcpgate", "opencode"}
 		default:
 			continue
 		}
@@ -142,7 +144,10 @@ func TestNothingPrivate(t *testing.T) {
 // hook's input and output, its MCP tool names, its environment. Codex's
 // harness (codex, cmd/codex-harness, internal/codexstandin) shares its hook's and its tools'
 // formats, as Codex took them, and so may name them, but not its
-// environment.
+// environment. OpenCode's harness (opencode, cmd/opencode-harness,
+// internal/opencodestandin) names one variable of OpenCode's that turns
+// Claude Code's files off, OPENCODE_DISABLE_CLAUDE_CODE, and none of
+// Claude Code's formats.
 func TestClaudeCodesFormatsStayInClaudecode(t *testing.T) {
 	formats := []string{"mcp__", "PreToolUse", "tool_name", "tool_input", "hookSpecificOutput", "CLAUDE_"}
 	for _, p := range packages(t) {
@@ -152,6 +157,9 @@ func TestClaudeCodesFormatsStayInClaudecode(t *testing.T) {
 		formats := formats
 		if under(p.ImportPath, "codex") || under(p.ImportPath, "cmd/codex-harness") || under(p.ImportPath, "internal/codexstandin") {
 			formats = []string{"CLAUDE_"}
+		}
+		if under(p.ImportPath, "opencode") || under(p.ImportPath, "cmd/opencode-harness") || under(p.ImportPath, "internal/opencodestandin") {
+			formats = []string{"mcp__", "PreToolUse", "tool_name", "tool_input", "hookSpecificOutput"}
 		}
 		for _, file := range p.GoFiles {
 			data, err := os.ReadFile(filepath.Join(p.Dir, file))

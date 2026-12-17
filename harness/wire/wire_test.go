@@ -76,6 +76,7 @@ func program(mode string) int {
 			// Its agent is not installed and not signed in.
 			fake.NotInstalled, fake.SignedOut, fake.SignInLine = true, true, "sign in"
 			fake.SignInCode, fake.ConnectorNames = setupCode, []string{"Gmail"}
+			fake.Choices = []harness.SignInChoice{{ID: "a", Label: "Account A"}, {ID: "b", Label: "Account B"}}
 		case "no-setup":
 			// A harness without Setup: only the contract's methods.
 			fake.Lacks.Setup = true
@@ -394,8 +395,18 @@ func TestSetupCrossesThePipe(t *testing.T) {
 	if c.Auth().SignedIn {
 		t.Fatal("signed in by a wrong code")
 	}
-	if _, err := setup.StartSignIn(ctx); err != nil {
-		t.Fatal(err)
+	chooser, ok := setup.(harness.SignInChooser)
+	if !ok {
+		t.Fatal("the client offers no choice of sign-in")
+	}
+	if choices := chooser.SignInChoices(ctx); len(choices) != 2 || choices[1] != (harness.SignInChoice{ID: "b", Label: "Account B"}) {
+		t.Fatalf("SignInChoices = %+v", choices)
+	}
+	if _, err := chooser.StartSignInWith(ctx, "nope"); err == nil {
+		t.Fatal("a sign-in not among the choices was started")
+	}
+	if start, err := chooser.StartSignInWith(ctx, "b"); err != nil || start.URL != harnesstest.FakeSignInURL {
+		t.Fatalf("StartSignInWith = %+v, %v", start, err)
 	}
 	auth, err := setup.FinishSignIn(ctx, setupCode)
 	if err != nil || !auth.SignedIn {
@@ -425,6 +436,9 @@ func TestAHarnessWithoutSetup(t *testing.T) {
 	}
 	if _, err := c.Install(context.Background()); err == nil {
 		t.Fatal("Install answered by a harness without Setup")
+	}
+	if choices := c.SignInChoices(context.Background()); len(choices) != 0 {
+		t.Fatalf("SignInChoices = %+v from a harness without Setup", choices)
 	}
 	if result, err := c.Run(context.Background(), harness.Turn{Prompt: "hi"}); err != nil || result.Text != "you said hi" {
 		t.Fatalf("Run = %+v, %v", result, err)
