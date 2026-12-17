@@ -19,8 +19,7 @@ jobs:
           - os: linux
             runner: [self-hosted, Linux]
           - os: macos
-            # Any self-hosted Mac in the owner's macos runner group, as
-            # botropolis-bot-dev-sdk's CI asks.
+            # Any self-hosted Mac in the owner's macos runner group.
             runner:
               group: macos
               labels: [self-hosted, macOS]
