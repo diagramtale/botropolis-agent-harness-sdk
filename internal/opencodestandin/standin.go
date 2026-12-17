@@ -87,7 +87,7 @@ func Run(args []string, in io.Reader, out io.Writer) int {
 		time.Sleep(time.Minute)
 	}
 	if command, ok := strings.CutPrefix(text, runPrefix); ok {
-		tool := opencode.ShellServer + "_" + mcpgate.ShellAction
+		tool := opencode.ServerPrefix + opencode.ShellServer + "_" + mcpgate.ShellAction
 		state := map[string]any{"input": map[string]string{"command": command}}
 		if !c.allowed(tool) {
 			state["status"], state["error"] = "error", `No tool named "`+tool+`" is currently available.`
@@ -105,7 +105,7 @@ func Run(args []string, in io.Reader, out io.Writer) int {
 
 // callShell is the stand-in's call of the local server's shell.
 func callShell(c config, command string) (string, bool) {
-	server, ok := c.MCP.Servers[opencode.ShellServer]
+	server, ok := c.MCP.Servers[opencode.ServerPrefix+opencode.ShellServer]
 	if !ok || len(server.Command) == 0 {
 		return "stand-in opencode: no local server", true
 	}

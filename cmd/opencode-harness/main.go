@@ -113,6 +113,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) int
 	return 0
 }
 
+// installFolder is the folder beside the profiles that Install puts
+// OpenCode in (~/.opencode-harness/bin): no profile takes its name.
+const installFolder = "bin"
+
 // profileName is a profile's name: a folder name, no path.
 var profileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
@@ -142,6 +146,9 @@ func flags(name string, args []string, stderr io.Writer) (profile, error) {
 	}
 	if !profileName.MatchString(p.name) {
 		return p, fmt.Errorf("%q is not a profile name: letters, digits, '.', '_' and '-'", p.name)
+	}
+	if p.name == installFolder {
+		return p, fmt.Errorf("%q is not a profile name: OpenCode is installed in that folder", p.name)
 	}
 	home := os.Getenv(HomeEnv)
 	if home == "" {

@@ -74,6 +74,9 @@ func TestProfiles(t *testing.T) {
 	if code, _, errOut := runMain(t, "status", "--profile", "../x"); code == 0 || !strings.Contains(errOut, "not a profile name") {
 		t.Fatalf("a path as a profile: %d %q", code, errOut)
 	}
+	if code, _, errOut := runMain(t, "status", "--profile", "bin"); code == 0 || !strings.Contains(errOut, "not a profile name") {
+		t.Fatalf("the install folder as a profile: %d %q", code, errOut)
+	}
 	if code, _, errOut := runMain(t, "login", "--account", "anthropic"); code == 0 || !strings.Contains(errOut, "no account") {
 		t.Fatalf("an account not offered: %d %q", code, errOut)
 	}

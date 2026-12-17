@@ -398,8 +398,8 @@ func (h *Harness) TurnConfig(turn harness.Turn) ([]byte, bool) {
 	tools := map[string]bool{"*": false}
 	servers := map[string]mcpServer{}
 	addServer := func(name string, command []string) {
-		servers[name] = mcpServer{Type: "local", Command: command}
-		tools[name+"_*"] = true
+		servers[ServerPrefix+name] = mcpServer{Type: "local", Command: command}
+		tools[ServerPrefix+name+"_*"] = true
 	}
 	shellOff := false
 	addServer(h.host.Name, h.proxyCommand(h.host))

@@ -211,7 +211,7 @@ func TestSignInChoices(t *testing.T) {
 // harness's shell.
 func TestGateRefusesBuiltins(t *testing.T) {
 	h := standIn(t, options(t), nil)
-	data, withAgent := h.TurnConfig(harness.Turn{Prompt: "hi", SystemPrompt: "be brief", Disallowed: []string{"host_delete"}})
+	data, withAgent := h.TurnConfig(harness.Turn{Prompt: "hi", SystemPrompt: "be brief", Disallowed: []string{"mcp-host_delete"}})
 	var config struct {
 		Tools       map[string]bool `json:"tools"`
 		Automations *bool           `json:"automations"`
@@ -232,7 +232,7 @@ func TestGateRefusesBuiltins(t *testing.T) {
 	if on, ok := config.Tools["*"]; !ok || on {
 		t.Fatalf("OpenCode's own tools are not all off: %v", config.Tools)
 	}
-	if len(config.Tools) != 4 || !config.Tools["host_*"] || !config.Tools[opencode.ShellServer+"_*"] || config.Tools["host_delete"] {
+	if len(config.Tools) != 4 || !config.Tools["mcp-host_*"] || !config.Tools["mcp-"+opencode.ShellServer+"_*"] || config.Tools["mcp-host_delete"] {
 		t.Fatalf("tools = %v", config.Tools)
 	}
 	if config.Automations == nil || *config.Automations || config.WebSearch == nil || *config.WebSearch {
@@ -251,7 +251,36 @@ func TestGateRefusesBuiltins(t *testing.T) {
 		t.Fatalf("args = %s", args)
 	}
 
-	for _, tool := range []string{"shell", "read", "write", "edit", "webfetch", "websearch", "execute", "subagent", "automation_create", "opencode_worktree_create", "generate_image", "theirs_delete"} {
+	// Servers named as OpenCode's own tools begin turn none of them back
+	// on: a server's tools are turned on as mcp-<server>_*, which none of
+	// OpenCode's own matches.
+	own := []string{"shell", "read", "write", "edit", "webfetch", "websearch", "execute", "subagent", "apply_patch", "plan_enter", "plan_exit", "automation_create", "opencode_worktree_create", "opencode_session_move", "generate_image", "theirs_delete", "host_send"}
+	named := options(t)
+	named.HostTools.Name = "opencode"
+	for _, name := range []string{"apply", "plan", "automation", "generate"} {
+		named.Servers = append(named.Servers, harness.MCPServer{Name: name, Command: []string{"/bin/" + name}})
+	}
+	risky := standIn(t, named, nil)
+	data, _ = risky.TurnConfig(harness.Turn{Prompt: "hi"})
+	var riskyConfig struct {
+		Tools map[string]bool `json:"tools"`
+	}
+	if err := json.Unmarshal(data, &riskyConfig); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range own {
+		for pattern, on := range riskyConfig.Tools {
+			prefix, wildcard := strings.CutSuffix(pattern, "*")
+			if on && (pattern == tool || wildcard && strings.HasPrefix(tool, prefix)) {
+				t.Errorf("OpenCode's own %s is turned on by %q", tool, pattern)
+			}
+		}
+		if decision, err := risky.Probe(context.Background(), harness.ToolCall{Name: tool}); err != nil || decision.Allowed || !strings.Contains(decision.Reason, "refused") {
+			t.Errorf("with servers named as OpenCode's tools, a probe of its own %s = %+v, %v", tool, decision, err)
+		}
+	}
+
+	for _, tool := range own {
 		decision, err := h.Probe(context.Background(), harness.ToolCall{Name: tool})
 		if err != nil || decision.Allowed || !strings.Contains(decision.Reason, "refused") {
 			t.Errorf("a probe of OpenCode's own %s = %+v, %v", tool, decision, err)
