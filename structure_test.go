@@ -70,6 +70,8 @@ func TestThePackagesStayApart(t *testing.T) {
 			may = []string{"harness"}
 		case under(p.ImportPath, "claudecode"):
 			may = []string{"harness", "claudecode"}
+		case under(p.ImportPath, "codex"):
+			may = []string{"harness", "harness/mcpgate", "codex"}
 		default:
 			continue
 		}
@@ -137,12 +139,19 @@ func TestNothingPrivate(t *testing.T) {
 
 // Outside Claude Code's harness (claudecode and its program,
 // cmd/claude-harness), no Go code mentions Claude Code's formats: its
-// hook's input and output, its MCP tool names, its environment.
+// hook's input and output, its MCP tool names, its environment. Codex's
+// harness (codex, cmd/codex-harness, internal/codexstandin) shares its hook's and its tools'
+// formats, as Codex took them, and so may name them, but not its
+// environment.
 func TestClaudeCodesFormatsStayInClaudecode(t *testing.T) {
 	formats := []string{"mcp__", "PreToolUse", "tool_name", "tool_input", "hookSpecificOutput", "CLAUDE_"}
 	for _, p := range packages(t) {
 		if under(p.ImportPath, "claudecode") || under(p.ImportPath, "cmd/claude-harness") {
 			continue
+		}
+		formats := formats
+		if under(p.ImportPath, "codex") || under(p.ImportPath, "cmd/codex-harness") || under(p.ImportPath, "internal/codexstandin") {
+			formats = []string{"CLAUDE_"}
 		}
 		for _, file := range p.GoFiles {
 			data, err := os.ReadFile(filepath.Join(p.Dir, file))

@@ -19,7 +19,9 @@ type Setup interface {
 	// opens. A second call ends the first sign-in.
 	StartSignIn(ctx context.Context) (SignInStart, error)
 	// FinishSignIn hands the code the person was given to the sign-in
-	// under way, and returns the agent's sign-in once it has taken it. The
+	// under way, and returns the agent's sign-in once it has taken it; for
+	// a sign-in whose SignInStart gave a Code, it takes none and waits for
+	// the person to finish at the page. The
 	// code is a secret: it is never logged nor part of an error. A code
 	// refused ends the sign-in, which StartSignIn starts again.
 	FinishSignIn(ctx context.Context, code string) (Auth, error)
@@ -44,6 +46,12 @@ type SignInStart struct {
 	// NeedsCode is whether the page gives the person a code to bring
 	// back, for FinishSignIn.
 	NeedsCode bool
+	// Code, when set, is a one-time code the person types in at URL,
+	// shown beside it, as a device sign-in gives: they bring nothing
+	// back, and FinishSignIn, given no code, waits for the sign-in to
+	// finish at the page. It is no secret of the agent's: whoever has it
+	// can only approve a sign-in the person started.
+	Code string `json:",omitempty"`
 }
 
 // SetupOf returns h's Setup, when it has one and says so in its

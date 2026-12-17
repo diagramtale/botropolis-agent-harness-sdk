@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # The owner's self-hosted runner (the owner's rule of 2026-12-16).
+    runs-on: [self-hosted, Linux]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -17,20 +18,22 @@ jobs:
           go-version-file: go.mod
       - name: Test
         run: go test ./...
-      - name: Build claude-harness
+      - name: Build claude-harness and codex-harness
         env:
           TAG: ${{ github.ref_name }}
         run: |
           mkdir dist
-          for target in darwin/arm64 darwin/amd64 linux/amd64; do
-            os=${target%/*}; arch=${target#*/}
-            name="claude-harness_${TAG}_${os}_${arch}"
-            mkdir "dist/$name"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=$TAG" \
-              -o "dist/$name/claude-harness" ./cmd/claude-harness
-            cp README.md LICENSE* "dist/$name/" 2>/dev/null || true
-            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          for program in claude-harness codex-harness; do
+            for target in darwin/arm64 darwin/amd64 linux/amd64; do
+              os=${target%/*}; arch=${target#*/}
+              name="${program}_${TAG}_${os}_${arch}"
+              mkdir "dist/$name"
+              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+                -ldflags "-s -w -X main.version=$TAG" \
+                -o "dist/$name/$program" "./cmd/$program"
+              cp README.md LICENSE* "dist/$name/" 2>/dev/null || true
+              tar -C dist -czf "dist/$name.tar.gz" "$name"
+            done
           done
           (cd dist && sha256sum *.tar.gz > checksums.txt)
       - name: Attach to the release

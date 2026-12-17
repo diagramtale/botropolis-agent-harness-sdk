@@ -13,8 +13,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          # Every job runs on the owner's self-hosted runners (the owner's
+          # rule of 2026-12-16).
+          - os: linux
+            runner: [self-hosted, Linux]
+          - os: macos
+            # Any self-hosted Mac in the owner's macos runner group.
+            runner:
+              group: macos
+              labels: [self-hosted, macOS]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
