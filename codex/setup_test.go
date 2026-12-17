@@ -154,12 +154,12 @@ func TestSignIn(t *testing.T) {
 func TestGateRefusesBuiltins(t *testing.T) {
 	h := standIn(t, options(t), nil)
 	args := strings.Join(h.Args(harness.Turn{Prompt: "hi"}, ""), "\n")
-	for _, off := range []string{"features.shell_tool=false", "features.unified_exec=false", "features.browser_use=false", "features.computer_use=false", `web_search="disabled"`, "read-only", `approval_policy="never"`} {
+	for _, off := range []string{"features.shell_tool=false", "features.unified_exec=false", "features.browser_use=false", "features.computer_use=false", "features.view_image=false", "features.skill_search=false", "features.workspace_dependencies=false", "features.realtime_conversation=false", "features.worktrees=false", "features.in_app_local_automation=false", `web_search="disabled"`, "read-only", `approval_policy="never"`} {
 		if !strings.Contains(args, off) {
 			t.Errorf("a turn's command line lacks %s", off)
 		}
 	}
-	for _, tool := range []string{"shell", "exec_command", "apply_patch", "web_search", "view_image", "read_file", "mcp__theirs__delete", "mcp__host"} {
+	for _, tool := range []string{"shell", "exec_command", "apply_patch", "web_search", "view_image", "read_file", "collaborationspawn_agent", "mcp__theirs__delete", "mcp__host"} {
 		var out bytes.Buffer
 		input, _ := json.Marshal(map[string]string{"tool_name": tool})
 		if err := codex.RunHook(bytes.NewReader(input), &out, []string{"host", codex.ShellServer}); err != nil {
@@ -249,9 +249,36 @@ func TestNoSecretInLogsOrPrompt(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := other.FinishSignIn(ctx, ""); err == nil || strings.Contains(err.Error(), start.Code) {
-		t.Fatalf("err = %v", err)
+	if _, err := other.FinishSignIn(ctx, ""); err == nil {
+		t.Fatal("a cancelled wait for the sign-in returned no error")
 	}
+	t.Setenv("STANDIN_LOGIN_FAIL", "1")
+	expire := filepath.Join(t.TempDir(), "expire")
+	t.Setenv("STANDIN_APPROVE", expire)
+	failing, err := codex.New(options(t), codex.Config{Program: exe, Self: []string{exe}, CodexHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer failing.Close()
+	start, err = failing.StartSignIn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start.Code != "ABCD-12345" {
+		t.Fatalf("start = %+v", start)
+	}
+	if err := os.WriteFile(expire, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = failing.FinishSignIn(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("a failed sign-in's error does not say why: %v", err)
+	}
+	if strings.Contains(err.Error(), start.Code) || strings.Contains(err.Error(), secret) {
+		t.Fatalf("a failed sign-in's error holds a secret: %v", err)
+	}
+	t.Setenv("STANDIN_LOGIN_FAIL", "")
+	t.Setenv("STANDIN_APPROVE", approve)
 	if _, err := other.StartSignIn(context.Background()); err != nil {
 		t.Fatal(err)
 	}

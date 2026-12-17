@@ -166,6 +166,12 @@ func Login(args []string) int {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	if os.Getenv("STANDIN_LOGIN_FAIL") != "" {
+		// The code ran out before it was used, and Codex says which
+		// code in its last line.
+		fmt.Println("Error: device code ABCD-12345 expired before it was used")
+		return 1
+	}
 	if err := os.WriteFile(filepath.Join(os.Getenv("CODEX_HOME"), "auth.json"), []byte(`{"tokens":{"access_token":"secret-token-value"}}`), 0o600); err != nil {
 		return 1
 	}

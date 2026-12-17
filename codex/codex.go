@@ -84,6 +84,10 @@ var offFeatures = []string{
 	"apps", "plugins", "remote_plugin", "memories",
 	"tool_suggest", "skill_mcp_dependency_install", "goals", "sleep_tool",
 	"request_permissions_tool", "standalone_web_search", "js_repl",
+	// view_image reads local files, which a read-only sandbox allows.
+	"view_image", "skill_search", "workspace_dependencies", "realtime_conversation",
+	"worktrees", "browser_use_full_cdp_access", "in_app_chat", "in_app_dictation",
+	"in_app_local_automation", "in_app_updates",
 }
 
 // Harness is Codex as a harness.Harness. Close stops serving the gate.

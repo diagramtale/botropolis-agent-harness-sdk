@@ -74,16 +74,21 @@ A profile is a Codex folder of its own (`CODEX_HOME`), in
 `~/.codex-harness/NAME` (`$CODEX_HARNESS_HOME/NAME`). `login` signs in
 with ChatGPT by a device code: open the link, sign in, type the code. A
 host can do the same without a terminal through `harness.Setup`, whose
-`SignInStart.Code` is that code; `serve` installs Codex when it isn't
-there, from its latest GitHub release for this system, checked against
-the release's published sha256, into `~/.codex-harness/bin`. The
-`default` profile uses the machine's own Codex sign-in (`~/.codex`) until
-it has one of its own.
+`SignInStart.Code` is that code. When Codex isn't there, the host can
+have `serve` install it (`Setup.Install`), from its latest GitHub release
+for this system, checked against the release's published sha256, into
+`~/.codex-harness/bin`. The `default` profile uses the machine's own
+Codex sign-in (`~/.codex`) until it has one of its own; Codex then also
+reads that folder's `config.toml`, so MCP servers the person set up there
+are started with each turn. The hook refuses their tools, but the servers
+run: give the profile a sign-in of its own (`login`) to keep them out.
 
 How a turn is gated:
 
-- Codex's shell, web search, browser, image, plugin and subagent tools are
-  turned off, its sandbox is read-only, and it never asks for approval.
+- Codex's shell, web search, browser, image viewing and generation,
+  plugin, skill and subagent tools are turned off (Codex 0.156 still offers its
+  `collaboration` sub-agent tools whatever the settings; the hook refuses
+  them, as it does any tool not an allowed server's), its sandbox is read-only, and it never asks for approval.
 - Its tools are MCP servers alone: the host's, each started through
   `codex-harness mcp-proxy`, and a shell of the harness's own
   (`codex-harness mcp-shell`, the `local` server). Each puts every
