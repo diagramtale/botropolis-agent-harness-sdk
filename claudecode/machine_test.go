@@ -176,6 +176,48 @@ func TestTheMachinesSignIn(t *testing.T) {
 	}
 }
 
+// The profile's own login comes before the machine's: signed in at
+// both, turns use the profile's folder, so signing the host in again from
+// setup takes over from a machine login it can't change (such as one
+// whose plan has ended); the profile's login gone, the machine's is used
+// again; a long-lived token still comes first.
+func TestTheOwnLoginBeforeTheMachines(t *testing.T) {
+	defer claude.SetMachineRecheck(0)()
+	home := noClaude(t)
+	folder := t.TempDir()
+	program := filepath.Join(folder, "claude")
+	writeFile(t, program, machineClaude)
+	work := filepath.Join(folder, "work")
+	own := filepath.Join(folder, "claude-config")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".claude.json"), `{}`)
+	writeFile(t, filepath.Join(own, ".claude.json"), `{"oauthAccount":{"emailAddress":"own@example.com"}}`)
+	token := ""
+	h := newHarness(t, harness.Options{WorkDir: work}, claude.Config{Program: program, ConfigDir: own, MachineLogin: true,
+		Token: func() (string, error) { return token, nil }})
+	ctx := context.Background()
+	if got := h.Auth(); got.Who != "own@example.com (claude.ai login)" {
+		t.Fatalf("Auth signed in at both = %+v", got)
+	}
+	result, err := h.Run(ctx, harness.Turn{Prompt: "hi"})
+	if err != nil || result.Text != "config="+own {
+		t.Fatalf("a turn signed in at both: %+v, %v", result, err)
+	}
+
+	os.Remove(filepath.Join(own, ".claude.json"))
+	if got := h.Auth(); got.Who != "machine@example.com (this machine's claude.ai login)" {
+		t.Fatalf("Auth with the own login gone = %+v", got)
+	}
+
+	writeFile(t, filepath.Join(own, ".claude.json"), `{"oauthAccount":{"emailAddress":"own@example.com"}}`)
+	token = "a-token"
+	if got := h.Auth(); got.Who != "a long-lived Claude token" {
+		t.Fatalf("Auth with a token = %+v", got)
+	}
+}
+
 // Without MachineLogin, as for a named profile, the machine's sign-in is
 // never used. (W12.3)
 func TestNoMachineSignInUnlessAsked(t *testing.T) {

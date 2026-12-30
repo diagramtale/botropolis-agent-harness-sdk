@@ -64,9 +64,11 @@ type Launcher struct {
 	PreferOwnLogin bool
 	// MachineLogin lets turns use the machine's own Claude Code
 	// configuration, as Claude Code uses it with no CLAUDE_CONFIG_DIR
-	// (~/.claude, ~/.claude.json), when it is signed in there: after the
-	// token, before ConfigDir's login. Its settings files are never
-	// removed, nor read by a turn (--setting-sources).
+	// (~/.claude, ~/.claude.json), when it is signed in there and
+	// ConfigDir isn't: after the token and ConfigDir's login, so a login
+	// made for the host (setup's sign-in, `login`) takes over from it.
+	// Its settings files are never removed, nor read by a turn
+	// (--setting-sources).
 	MachineLogin bool
 	// AfterResult is how long a turn's input stays open, with no output,
 	// after a result that left a message written unanswered; TurnLimit is
@@ -465,18 +467,21 @@ func (l Launcher) SignedIn() bool {
 	return l.SignIn() != ""
 }
 
-// SignIn is the sign-in a turn uses now: SignInToken, the token;
-// SignInMachine, the machine's own login (MachineLogin); SignInLogin,
-// ConfigDir's login; or "", none.
+// SignIn is the sign-in a turn uses now, the first there of:
+// SignInToken, the token; SignInLogin, ConfigDir's login; SignInMachine,
+// the machine's own login (MachineLogin). "" when none is. ConfigDir's
+// login comes before the machine's, so signing the host in again, from
+// setup or with `login`, takes over from a machine login it can't
+// change, such as one whose plan has ended.
 func (l Launcher) SignIn() string {
 	if l.token() != "" {
 		return SignInToken
 	}
-	if _, ok := l.MachineAccount(); ok {
-		return SignInMachine
-	}
 	if l.Account() != "" {
 		return SignInLogin
+	}
+	if _, ok := l.MachineAccount(); ok {
+		return SignInMachine
 	}
 	return ""
 }
