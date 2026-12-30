@@ -58,12 +58,16 @@ connectors; `login --token` with a long-lived token from
 without a terminal through `harness.Setup`: `serve` installs Claude Code
 when it isn't there, and signs the profile in with a link and a code.
 
-The `default` profile first reuses the machine's own Claude Code sign-in,
-the one `claude` uses with no `CLAUDE_CONFIG_DIR` (`~/.claude`), when it
-is signed in there: turns then run in that configuration, reading none of
-its settings files (`--setting-sources project,local`), and tool calls may
-not write it, save its conversations. A long-lived token of the profile's
-still comes first; a named profile always keeps its own folder.
+Until it has a sign-in of its own, the `default` profile reuses the
+machine's own Claude Code sign-in, the one `claude` uses with no
+`CLAUDE_CONFIG_DIR` (`~/.claude`), when it is signed in there: turns then
+run in that configuration, reading none of its settings files
+(`--setting-sources project,local`), and tool calls may not write it, save
+its conversations. The order is: a long-lived token of the profile's, then
+the profile's own login (`login`, or a host's setup), then the machine's.
+So signing the profile in, from a terminal or a host's setup, takes over
+from the machine's sign-in, such as one whose plan has ended. A named
+profile always keeps its own folder.
 
 ## codex-harness
 

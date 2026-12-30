@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -67,7 +68,9 @@ func runMain(t *testing.T, args ...string) (int, string, string) {
 func TestProfiles(t *testing.T) {
 	t.Setenv(HomeEnv, t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	code, out, _ := runMain(t, "status", "--profile", "ke")
+	// No opencode: the machine's own, as a CI runner's, may list
+	// accounts it takes from its environment.
+	code, out, _ := runMain(t, "status", "--profile", "ke", "--opencode", filepath.Join(t.TempDir(), "opencode"))
 	if code != 1 || !strings.Contains(out, "opencode-harness login --profile ke") {
 		t.Fatalf("signed out: %d %q", code, out)
 	}
